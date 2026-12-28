@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.31)
+project(EmbeddedCompiler VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if (APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_XCODE_ATTRIBUTE_CLANG_LINK_OBJC_RUNTIME NO)
+endif ()
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
+
+find_package(LLVMProject REQUIRED)
+include(Sysroot)
+include(LLVMRuntimes)
+include(Licenses)
+find_package(eacp REQUIRED)
+find_package(ECode REQUIRED)
+eacp_default_setup()
+
+add_subdirectory(Lib)
+add_subdirectory(Apps)
+
+enable_testing()
+add_subdirectory(Tests)

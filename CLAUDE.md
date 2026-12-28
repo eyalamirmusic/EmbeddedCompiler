@@ -1,0 +1,77 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+EmbeddedCompiler is a C++ compiler and linker in one executable: LLVM's clang and lld,
+linked into an [eacp](https://github.com/eyalamirmusic/eacp) app. With arguments it is
+a command-line tool, with none it opens a window. ARM64 Linux with glibc only.
+
+## Build and test
+
+```bash
+cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+- The first build compiles clang and lld (about 40 minutes, 6 GB). Later ones are
+  short.
+- `cmake --build build --target ContainerCheck` tests the app in a container without
+  development packages. It needs podman and is not part of `ctest`. Run it after
+  changes to what is shipped, or to how the C library is found.
+- Tests run the real executable. Those of the window need no display, and ask for
+  Vulkan's software renderer.
+
+## Hard rules
+
+- Never commit or push without the user's permission in the current conversation.
+- Never delete a build directory without asking: LLVM takes about 40 minutes to
+  rebuild.
+- Never run two builds in one build directory at the same time.
+- Do not change LLVM's options in `CMake/FindLLVMProject.cmake` in passing: it rebuilds
+  all of LLVM.
+- Include LLVM, clang and lld headers only in `Lib/EmbeddedCompiler/Toolchain`, and keep
+  them out of `Toolchain.h`. That library is compiled without RTTI, like LLVM.
+- `find_package(LLVMProject)` runs before `eacp_default_setup()`, so that eacp's compile
+  options do not reach LLVM.
+- What the app builds may read nothing outside the app folder except the machine's
+  runtime C library. `Tests/App/SysrootTests.cpp` checks this.
+- The app starts itself for compile jobs, and never another compiler or linker.
+- After adding or updating a dependency that is shipped or linked, update its texts in
+  `ThirdParty` and the table there. Copy texts from the source that is used, never from
+  memory.
+
+## Layout
+
+```
+Apps/EmbeddedCompiler/       the executable; stages what ships beside it
+Lib/EmbeddedCompiler/
+  CommandLine/               subcommands, --version and --help
+  Toolchain/                 clang and lld behind an interface free of LLVM types
+  CLibrary/                  finds the C library the process runs with
+  Build/                     runs the app itself as a child and collects its output
+  Window/                    editor, toolbar and log
+Tests/<Module>/              tests of a module
+Tests/App/                   tests that run the executable
+Tests/Container/             the container check
+CMake/FindLLVMProject.cmake  LLVM's version and options
+CMake/Sysroot.cmake          the pinned glibc and Linux header packages
+CMake/LLVMRuntimes.cmake     builds libc++ and compiler-rt with the finished app
+CMake/Licenses.cmake         stages the licence texts
+ThirdParty/                  licence texts, not code
+```
+
+## Conventions
+
+- Match the style of the surrounding code; `.clang-format` and `.clang-tidy` are in the
+  root.
+- Tests use [NanoTest](https://github.com/eyalamirmusic/NanoTest).
+- New sources are added to their folder's `CMakeLists.txt`.
+
+## Where to read more
+
+- `README.md`: options, what ships, limits, prerequisites and local dependency
+  checkouts. Read it before changing the command line's defaults.
+- `ThirdParty/README.md`: versions, licences and sources of all components.
+- [eacp's docs](https://github.com/eyalamirmusic/eacp/tree/develop/Docs): `Linux.md` for
+  packages and display servers, `Consuming.md` for the CMake functions.

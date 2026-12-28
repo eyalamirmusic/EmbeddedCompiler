@@ -1,0 +1,180 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push cancels the run it supersedes. The cancelled run still saves its
+# compiler cache if that takes less than the five minutes GitHub allows it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-arm64:
+    name: Linux ARM64 GCC
+
+    # The Ubuntu release and compiler family of eacp's own Linux GCC lane.
+    runs-on: ubuntu-26.04-arm
+
+    # GitHub ends a job after 6 hours without running its remaining steps, so the
+    # steps' own limits add up to less than that.
+    timeout-minutes: 355
+
+    defaults:
+      run:
+        shell: bash
+
+    # CCACHE_DEPEND saves running the preprocessor for every miss, and
+    # CCACHE_COMPILERCHECK keeps the cache valid when a new runner image has the
+    # same compiler with another date.
+    #
+    # The EACP variables are here and not on the test step because the build runs
+    # the test executables too, to list their tests.
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_DEPEND: '1'
+      CCACHE_COMPILERCHECK: content
+      EACP_HEADLESS: '1'
+      EACP_VK_SOFTWARE: '1'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # eacp's Linux packages without WebKitGTK, which this project turns off, and
+      # Mesa's software Vulkan driver for the window's tests.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build ccache g++ pkg-config \
+            libcurl4-openssl-dev \
+            libwayland-dev wayland-protocols libwayland-bin libxkbcommon-dev \
+            libdecor-0-dev \
+            libxcb1-dev libxcb-xkb-dev libxkbcommon-x11-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxcb-cursor-dev \
+            libxcb-icccm4-dev libxcb-xinput-dev libxcb-xtest0-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            fonts-dejavu-core fonts-dejavu-extra fonts-noto-color-emoji \
+            fonts-droid-fallback \
+            mesa-vulkan-drivers libvulkan1 vulkan-tools
+
+      - name: Show the machine and its tools
+        run: |
+          nproc
+          free -h
+          df -h .
+          g++ --version
+          cmake --version
+          ccache --version
+          ldd --version | head -n 1
+
+      - name: Show the Vulkan device
+        run: vulkaninfo --summary
+
+      # The two downloads with a pinned hash, in the folders where the configure
+      # looks for them; it checks the hashes again. CPM_SOURCE_CACHE is not used:
+      # it would store LLVM's unpacked source, and keep eacp, ECode and NanoTest
+      # at the commit their branches had when the cache was made.
+      - name: Restore the downloads
+        id: downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/_deps/llvmproject-subbuild/llvmproject-populate-prefix/src/llvm-project-*.tar.xz
+            build/_deps/sysroot-packages
+          key: downloads-arm64-${{ hashFiles('CMake/FindLLVMProject.cmake', 'CMake/Sysroot.cmake') }}
+
+      # Caches cannot be overwritten, so each one has a key of its own and the
+      # newest is restored.
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-ubuntu-26.04-arm64-gcc-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-ubuntu-26.04-arm64-gcc-
+
+      # The launcher must not come from the environment: the build configures the
+      # runtime libraries with the finished app as their compiler, and would then
+      # use ccache there too.
+      #
+      # Two links at a time, because the Debug app alone is over 250 MB.
+      - name: Configure
+        timeout-minutes: 20
+        run: >
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link
+
+      - name: Save the downloads
+        if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/_deps/llvmproject-subbuild/llvmproject-populate-prefix/src/llvm-project-*.tar.xz
+            build/_deps/sysroot-packages
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # A failure here also skips the tests, which matters: ctest counts a test
+      # executable that was not built as one test that passes.
+      - name: Build
+        id: build
+        timeout-minutes: 270
+        run: |
+          ccache --zero-stats
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+          cmake --build build
+
+      # A run saves its cache only when it compiled enough to be worth an entry of
+      # up to 1 GB, which keeps the repository inside GitHub's 10 GB. A finished
+      # build first drops what it did not use; an unfinished one keeps everything.
+      - name: Check the compiler cache
+        id: ccache
+        if: always() && steps.build.outcome != 'skipped'
+        env:
+          FINISHED: ${{ steps.build.outcome == 'success' }}
+          STARTED: ${{ steps.build.outputs.started }}
+        run: |
+          ccache --show-stats
+          df -h .
+          misses="$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')"
+
+          if [[ "$FINISHED" == true ]]; then
+            ccache --evict-older-than "$(($(date +%s) - STARTED + 60))s"
+          fi
+
+          if ((misses >= 100)); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Before the tests, and also after a build that failed, timed out or was
+      # cancelled: the next run continues from what this one compiled.
+      - name: Save the compiler cache
+        if: always() && steps.ccache.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-ubuntu-26.04-arm64-gcc-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Test
+        timeout-minutes: 25
+        run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
+
+      # Runs the app in a Fedora container, whose glibc is newer than Ubuntu's.
+      - name: Check the app in a container without development packages
+        timeout-minutes: 15
+        run: |
+          if ! command -v podman; then
+            echo "::warning::The container check did not run: the runner has no podman."
+            exit 0
+          fi
+
+          cmake --build build --target ContainerCheck

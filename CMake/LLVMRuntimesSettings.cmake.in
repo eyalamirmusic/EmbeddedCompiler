@@ -1,0 +1,64 @@
+# The initial cache of the runtime libraries' own CMake builds.
+# LLVM @version@ in @source@
+
+set(CMAKE_BUILD_TYPE Release CACHE STRING "")
+set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "")
+set(CMAKE_SYSROOT "@EMBEDDED_COMPILER_RUNTIMES_SYSROOT@" CACHE PATH "")
+
+# The embedded compiler has no archiver of its own.
+set(CMAKE_AR "@CMAKE_AR@" CACHE FILEPATH "")
+set(CMAKE_RANLIB "@CMAKE_RANLIB@" CACHE FILEPATH "")
+set(CMAKE_MAKE_PROGRAM "@CMAKE_MAKE_PROGRAM@" CACHE FILEPATH "")
+
+# The empty launcher keeps out one named in the environment, such as ccache.
+foreach (language C CXX ASM)
+    set(CMAKE_${language}_COMPILER_TARGET "@triple@" CACHE STRING "")
+    set(CMAKE_${language}_COMPILER_LAUNCHER "" CACHE STRING "")
+endforeach ()
+
+set(LLVM_DEFAULT_TARGET_TRIPLE "@triple@" CACHE STRING "")
+set(LLVM_ENABLE_PER_TARGET_RUNTIME_DIR ON CACHE BOOL "")
+set(LLVM_INCLUDE_DOCS OFF CACHE BOOL "")
+set(LLVM_INCLUDE_TESTS OFF CACHE BOOL "")
+
+foreach (library LIBCXX LIBCXXABI LIBUNWIND)
+    set(${library}_ENABLE_SHARED OFF CACHE BOOL "")
+endforeach ()
+
+# These two are on by default even in Release.
+set(LIBCXXABI_ENABLE_ASSERTIONS OFF CACHE BOOL "")
+set(LIBUNWIND_ENABLE_ASSERTIONS OFF CACHE BOOL "")
+
+# Keeps the libraries' symbols private to whatever they are linked into.
+set(LIBCXX_HERMETIC_STATIC_LIBRARY ON CACHE BOOL "")
+set(LIBCXXABI_HERMETIC_STATIC_LIBRARY ON CACHE BOOL "")
+set(LIBUNWIND_HIDE_SYMBOLS ON CACHE BOOL "")
+
+# libc++'s templates are compiled into the user's own objects and exported from
+# there. The namespace, in place of the usual __1, keeps them apart from any other
+# libc++ in the same process.
+set(LIBCXX_ABI_NAMESPACE "__embedded_compiler" CACHE STRING "")
+
+# Otherwise libc++'s objects ask the linker for libpthread and librt by name, which
+# the shipped sysroot does not have.
+set(C_SUPPORTS_COMMENT_LIB_PRAGMA OFF CACHE BOOL "")
+
+# Puts libc++abi inside libc++.a, because clang links only libc++ by itself.
+set(LIBCXX_ENABLE_STATIC_ABI_LIBRARY ON CACHE BOOL "")
+
+set(LIBCXX_INCLUDE_BENCHMARKS OFF CACHE BOOL "")
+set(LIBCXX_INSTALL_MODULES OFF CACHE BOOL "")
+
+# clang has its own unwind.h.
+set(LIBUNWIND_INSTALL_HEADERS OFF CACHE BOOL "")
+
+set(COMPILER_RT_DEFAULT_TARGET_ONLY ON CACHE BOOL "")
+set(COMPILER_RT_INSTALL_PATH "@resources@" CACHE STRING "")
+
+# The unwinders find a library's tables by themselves. Registering them as well
+# would go to the libgcc_s of a program that has one, not to our libunwind.
+set(COMPILER_RT_CRT_USE_EH_FRAME_REGISTRY OFF CACHE BOOL "")
+
+foreach (part CTX_PROFILE GWP_ASAN LIBFUZZER MEMPROF ORC PROFILE SANITIZERS XRAY)
+    set(COMPILER_RT_BUILD_${part} OFF CACHE BOOL "")
+endforeach ()

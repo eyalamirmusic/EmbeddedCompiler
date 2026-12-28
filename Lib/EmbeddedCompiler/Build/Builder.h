@@ -1,0 +1,101 @@
+#pragma once
+
+#include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
+#include <eacp/Core/Utils/Time.h>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace EmbeddedCompiler
+{
+enum class BuildOutput
+{
+    sharedLibrary,
+    executable
+};
+
+struct BuildSettings
+{
+    // An EmbeddedCompiler executable.
+    eacp::FilePath compiler = eacp::Files::executablePath();
+
+    // Extra arguments for its c++ command, which runs in a temporary folder: paths
+    // in them have to be absolute.
+    eacp::Vector<std::string> arguments;
+
+    BuildOutput output = BuildOutput::sharedLibrary;
+    eacp::Time::MS timeout {60'000};
+
+    // Each build gets a folder of its own in here.
+    eacp::FilePath temporaryDirectory = eacp::FilePath::tempDirectory();
+};
+
+enum class BuildStatus
+{
+    succeeded,
+    failed,
+    crashed,
+    cancelled,
+    timedOut,
+    couldNotStart
+};
+
+struct BuildResult
+{
+    BuildStatus status = BuildStatus::failed;
+
+    // The compiler's own. Only for succeeded, failed and crashed.
+    int exitCode = -1;
+
+    // The built file. Only for succeeded.
+    eacp::FilePath file {};
+};
+
+// Compiles and links one source text by running EmbeddedCompiler as a child process.
+// Main thread only. The callbacks run from the event loop, never inside build() or
+// cancel(), and may start another build or destroy the Builder.
+class Builder
+{
+public:
+    explicit Builder(BuildSettings settingsToUse = {});
+    ~Builder();
+
+    Builder(const Builder&) = delete;
+    Builder& operator=(const Builder&) = delete;
+    Builder(Builder&&) = delete;
+    Builder& operator=(Builder&&) = delete;
+
+    // Ends a build that is still running, without any further callbacks from it.
+    void build(std::string_view source);
+
+    // onFinished still follows, with BuildStatus::cancelled.
+    void cancel();
+
+    [[nodiscard]] bool isRunning() const;
+
+    // Take effect at the next build().
+    BuildSettings settings;
+
+    // Whole lines, except that the last one may lack its line break.
+    std::function<void(std::string_view lines)> onOutput = [](std::string_view) {};
+
+    // The built file lasts until the next build that succeeds, or until the Builder
+    // is destroyed.
+    std::function<void(const BuildResult& result)> onFinished =
+        [](const BuildResult&) {};
+
+private:
+    struct Run;
+
+    void start(Run& run, std::string_view source);
+    void stop(BuildStatus reason);
+    void finish(BuildResult result);
+
+    std::optional<eacp::TemporaryFile> latestSuccess;
+    std::shared_ptr<Run> current;
+};
+} // namespace EmbeddedCompiler

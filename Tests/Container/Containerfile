@@ -1,0 +1,22 @@
+# A machine that can run EmbeddedCompiler but has nothing to build programs with.
+# Fedora 45 has glibc 2.44; the app needs at least the glibc it was built with.
+FROM registry.fedoraproject.org/fedora@sha256:024ca3174951235b039b6103d7d99011f65d740c0d641645f76ce16056c76fa8
+
+# The runtime libraries the app is linked with. No -devel packages, compilers or
+# binutils: check.sh fails if any are present.
+RUN dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+        fontconfig \
+        freetype \
+        harfbuzz \
+        harfbuzz-raster \
+        libdecor \
+        libgcc \
+        libstdc++ \
+        libwayland-client \
+        libwayland-cursor \
+        libxcb \
+        libxkbcommon \
+        libxkbcommon-x11 \
+        xcb-util-cursor \
+        xcb-util-wm \
+    && dnf clean all
