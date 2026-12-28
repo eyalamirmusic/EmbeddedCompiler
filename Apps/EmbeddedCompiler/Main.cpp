@@ -1,6 +1,6 @@
 #include <EmbeddedCompiler/CommandLine/CommandLine.h>
 #include <EmbeddedCompiler/Toolchain/Toolchain.h>
-#include <EmbeddedCompiler/Window/MainView.h>
+#include <EmbeddedCompiler/Window/MainWindow.h>
 
 #include <iostream>
 
@@ -29,13 +29,16 @@ int runCommandLine(const EmbeddedCompiler::Arguments& arguments)
                                      "Compile and link C; takes clang's arguments"));
     commandLine.add(
         {.name = EmbeddedCompiler::Toolchain::getLinkerCommandName(),
-         .description = "Link object files; takes ld.lld's arguments",
+         .description = "Link object files; takes "
+                        + EmbeddedCompiler::Toolchain::getLldCommandName()
+                        + "'s arguments",
          .run = [](const auto& linkerArguments, auto&)
          { return EmbeddedCompiler::Toolchain::runLinker(linkerArguments); }});
     commandLine.addHelp(
         "Options of c++ and cc besides clang's:\n"
         "  --system-toolchain  Use the machine's C library headers, C++ library and\n"
-        "                      GCC in place of the ones beside EmbeddedCompiler\n");
+        "                      GCC in place of the ones beside EmbeddedCompiler\n"
+        "                      (no effect on macOS)\n");
     commandLine.addVersionLine(EmbeddedCompiler::Toolchain::getClangVersion);
     commandLine.addVersionLine(EmbeddedCompiler::Toolchain::getLldVersion);
 
@@ -51,7 +54,8 @@ int runWindow(int argc, char** argv)
     options.minWidth = 480;
     options.minHeight = 320;
 
-    return Graphics::runWindowedApp<EmbeddedCompiler::MainView>(argc, argv, options);
+    Apps::setCommandLineArgs(argc, argv);
+    return Apps::run<EmbeddedCompiler::MainWindow>(options);
 }
 } // namespace
 

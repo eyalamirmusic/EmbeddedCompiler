@@ -108,6 +108,17 @@ bool MainView::isBuilding() const
 void MainView::finish(const BuildResult& result)
 {
     toolbar.root.show(getFinishedState(result, builder.settings));
+
+    if (result.status == BuildStatus::succeeded)
+        showBuiltFile(result.file);
+}
+
+void MainView::showBuiltFile(const FilePath& file)
+{
+    const auto output = log.text();
+    const auto isInsideALine = !output.empty() && !output.ends_with('\n');
+
+    log.append(Strings::format("{}Built {}", isInsideALine ? "\n" : "", file.str()));
 }
 
 void MainView::resized()

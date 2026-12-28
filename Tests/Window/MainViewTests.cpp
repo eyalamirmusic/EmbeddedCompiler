@@ -1,6 +1,7 @@
 #include "Keys.h"
+#include "MenuKeys.h"
 
-#include <EmbeddedCompiler/Window/MainView.h>
+#include <EmbeddedCompiler/Window/MainWindow.h>
 
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Plugins/DynamicLibrary.h>
@@ -24,7 +25,19 @@ namespace KeyCode = eacp::Graphics::KeyCode;
 namespace
 {
 constexpr auto enoughForAnyBuild = Time::MS {60'000};
-constexpr auto succeeded = std::string_view {"Succeeded: "};
+
+#ifdef __APPLE__
+constexpr auto librarySucceeded = "Succeeded: main.dylib";
+#else
+constexpr auto librarySucceeded = "Succeeded: main.so";
+#endif
+
+// macOS focus is the NSWindow's first responder, and these tests have no window.
+#ifdef __APPLE__
+constexpr auto canFocusWithoutAWindow = false;
+#else
+constexpr auto canFocusWithoutAWindow = true;
+#endif
 
 const auto needsNoDisplayOrHardwareGPU = []
 {
@@ -79,6 +92,24 @@ std::string getStatus(const MainView& view)
     return view.toolbar.root.status.getText();
 }
 
+std::string getLastLogLine(const MainView& view)
+{
+    const auto text = view.log.text();
+    return text.substr(text.rfind('\n') + 1);
+}
+
+// Empty when the log does not end with a built file.
+FilePath getBuiltFile(const MainView& view)
+{
+    constexpr auto prefix = std::string_view {"Built "};
+    const auto line = getLastLogLine(view);
+
+    if (!line.starts_with(prefix))
+        return {};
+
+    return line.substr(prefix.size());
+}
+
 bool waitForTheEnd(const MainView& view)
 {
     return Threads::runEventLoopUntil([&] { return !view.isBuilding(); },
@@ -99,24 +130,49 @@ bool startEndless(MainView& view, const Folders& folders)
                                       enoughForAnyBuild);
 }
 
+// False when there was nothing to close it with.
+using CloseWindow = std::function<bool(Graphics::Window& window)>;
+
 struct ClosedWhileBuilding
 {
-    ClosedWhileBuilding(const Graphics::WindowOptions& options,
-                        const Folders* folders)
-        : content(options, folders->settings())
+    ClosedWhileBuilding(const Folders* folders, const CloseWindow& closeToUse)
+        : close(closeToUse)
+        , content({}, folders->settings())
     {
         content.view.log.onTextChanged = [this]
         {
-            if (hasStarted(content.view))
-                Threads::callAsync([] { Apps::quit(); });
+            if (!isClosing && hasStarted(content.view))
+            {
+                isClosing = true;
+                Threads::callAsync([this] { closeOrFail(); });
+            }
         };
 
         content.view.source.setText(folders->endlessSource());
         content.view.build();
     }
 
-    Graphics::ViewWindow<MainView> content;
+    void closeOrFail()
+    {
+        if (!close(content.window))
+            Apps::quit(1);
+    }
+
+    CloseWindow close;
+    bool isClosing = false;
+    MainWindow content;
 };
+
+void checkClosingEndsTheBuild(const CloseWindow& close)
+{
+    auto folders = Folders {};
+    const auto exitCode =
+        Apps::run<ClosedWhileBuilding>(&std::as_const(folders), close);
+
+    check(exitCode == 0);
+    check(!folders.isEndlessSourceBeingCompiled());
+    check(folders.hasNoBuilds());
+}
 } // namespace
 
 auto tSample = test("Window/shortcutBuildsTheSampleAsALibrary") = []
@@ -124,8 +180,8 @@ auto tSample = test("Window/shortcutBuildsTheSampleAsALibrary") = []
     auto folders = Folders {};
     auto view = MainView {folders.settings()};
 
-    check(view.source.hasFocus());
-    check(view.dispatchKeyEvent(Keys::shortcut(KeyCode::B)));
+    check(!canFocusWithoutAWindow || view.source.hasFocus());
+    check(view.source.dispatchKeyEvent(Keys::shortcut(KeyCode::B)));
     check(view.isBuilding());
     check(getStatus(view) == "Building...");
     check(!view.toolbar.root.build.isEnabled());
@@ -133,13 +189,12 @@ auto tSample = test("Window/shortcutBuildsTheSampleAsALibrary") = []
 
     check(waitForTheEnd(view));
 
-    const auto status = getStatus(view);
-    check(status.starts_with(succeeded));
-    check(view.log.text().empty());
+    check(getStatus(view) == librarySucceeded);
+    check(view.log.text() == getLastLogLine(view));
     check(view.toolbar.root.build.isEnabled());
     check(!view.toolbar.root.cancel.isEnabled());
 
-    auto library = Plugins::DynamicLibrary {status.substr(succeeded.size())};
+    auto library = Plugins::DynamicLibrary {getBuiltFile(view).str()};
     auto answer = library.findFunction<int (*)()>("answer");
     check(answer != nullptr && answer() == 42);
 };
@@ -153,10 +208,9 @@ auto tExecutable = test("Window/buttonBuildsTheSampleAsAnExecutable") = []
     view.toolbar.root.build.button.onClick();
     check(waitForTheEnd(view));
 
-    const auto status = getStatus(view);
-    check(status.starts_with(succeeded));
+    check(getStatus(view) == "Succeeded: main");
 
-    const auto program = Processes::run(status.substr(succeeded.size()));
+    const auto program = Processes::run(getBuiltFile(view).str());
     check(program.exitCode == 0);
     check(program.output == "The answer is 42\n");
 };
@@ -172,14 +226,52 @@ auto tFailure = test("Window/logShowsOnlyTheLatestBuild") = []
 
     check(getStatus(view) == "Failed (exit code 1)");
     check(view.log.text().starts_with("main.cpp:1:"));
+    check(getBuiltFile(view).empty());
 
     view.source.setText("int first = 1;\n");
     view.build();
     check(view.log.text().empty());
     check(waitForTheEnd(view));
 
-    check(getStatus(view).starts_with(succeeded));
-    check(view.log.text().empty());
+    check(getStatus(view) == librarySucceeded);
+    check(view.log.text() == getLastLogLine(view));
+    check(Files::isFile(getBuiltFile(view)));
+};
+
+auto tBuiltFile = test("Window/logEndsWithTheBuiltFile") = []
+{
+    auto folders = Folders {};
+    auto view = MainView {folders.settings()};
+
+    view.source.setText("#warning careful\n");
+    view.build();
+    check(waitForTheEnd(view));
+
+    check(getStatus(view) == librarySucceeded);
+    check(view.log.text().starts_with("main.cpp:1:"));
+    check(getBuiltFile(view).str().starts_with(folders.builds.str()));
+    check(Files::isFile(getBuiltFile(view)));
+};
+
+auto tFullLog = test("Window/fullLogStillEndsWithTheBuiltFile") = []
+{
+    auto folders = Folders {};
+    auto view = MainView {folders.settings()};
+
+    view.source.setText("#define A \"0123456789\"\n"
+                        "#define B A A A A A A A A A A\n"
+                        "#define C B B B B B B B B B B\n"
+                        "#define D C C C C C C C C C C\n"
+                        "#define E D D D D D D D D D D\n"
+                        "#define F E E E E E E E E E E\n"
+                        "#pragma message(F)\n"
+                        "#pragma message(F)\n");
+    view.build();
+    check(waitForTheEnd(view));
+
+    check(getStatus(view) == librarySucceeded);
+    check(view.log.text().find(LogLimiter::notice) != std::string::npos);
+    check(Files::isFile(getBuiltFile(view)));
 };
 
 auto tCancel = test("Window/cancelEndsTheBuild") = []
@@ -210,27 +302,56 @@ auto tMissing = test("Window/missingCompilerIsNamed") = []
 
 auto tClose = test("Window/closingDuringABuildEndsIt") = []
 {
-    auto folders = Folders {};
-    const auto exitCode = Apps::run<ClosedWhileBuilding>(Graphics::WindowOptions {},
-                                                         &std::as_const(folders));
-
-    check(exitCode == 0);
-    check(!folders.isEndlessSourceBeingCompiled());
-    check(folders.hasNoBuilds());
+    checkClosingEndsTheBuild(
+        [](auto&)
+        {
+            Apps::quit();
+            return true;
+        });
 };
+
+#ifdef __APPLE__
+auto tMenuQuit = test("Window/quitInTheMenuEndsTheBuild") = []
+{ checkClosingEndsTheBuild([](auto&) { return MenuKeys::press("q"); }); };
+
+auto tMenuClose = test("Window/closeInTheMenuEndsTheBuild") = []
+{
+    checkClosingEndsTheBuild([](auto& window)
+                             { return MenuKeys::sendAction("w", window); });
+};
+
+auto tMenuShortcuts = test("Window/menuLeavesTheEditorsShortcuts") = []
+{
+    struct PressesKeys
+    {
+        PressesKeys()
+        {
+            for (const auto* key: {"b", "\r", "x", "c", "v", "a", "z", "y"})
+                check(!MenuKeys::press(key));
+
+            check(!MenuKeys::press("z", true));
+            check(MenuKeys::press("q"));
+        }
+
+        MainWindow content;
+    };
+
+    check(Apps::run<PressesKeys>() == 0);
+};
+#endif
 
 auto tTyping = test("Window/typedTextCanBeUndoneAndRedone") = []
 {
     auto view = MainView {};
     view.source.setText({});
 
-    view.dispatchKeyEvent(Keys::plain(KeyCode::X, "x"));
+    view.source.dispatchKeyEvent(Keys::plain(KeyCode::X, "x"));
     check(view.source.text() == "x");
 
-    view.dispatchKeyEvent(Keys::shortcut(KeyCode::Z));
+    view.source.dispatchKeyEvent(Keys::shortcut(KeyCode::Z));
     check(view.source.text().empty());
 
-    view.dispatchKeyEvent(Keys::shiftShortcut(KeyCode::Z));
+    view.source.dispatchKeyEvent(Keys::shiftShortcut(KeyCode::Z));
     check(view.source.text() == "x");
 };
 
@@ -239,13 +360,15 @@ auto tReadOnly = test("Window/logCanBeSelectedButNotChanged") = []
     auto view = MainView {};
     view.log.append("one\n");
     view.log.append("two\n");
-    view.log.focus();
 
-    view.dispatchKeyEvent(Keys::shortcut(KeyCode::A));
+    if (canFocusWithoutAWindow)
+        view.log.focus();
+
+    view.log.dispatchKeyEvent(Keys::shortcut(KeyCode::A));
     check(view.log.editor().selectedText() == "one\ntwo\n");
 
-    view.dispatchKeyEvent(Keys::shortcut(KeyCode::X));
-    view.dispatchKeyEvent(Keys::shortcut(KeyCode::Z));
-    view.dispatchKeyEvent(Keys::plain(KeyCode::X, "x"));
+    view.log.dispatchKeyEvent(Keys::shortcut(KeyCode::X));
+    view.log.dispatchKeyEvent(Keys::shortcut(KeyCode::Z));
+    view.log.dispatchKeyEvent(Keys::plain(KeyCode::X, "x"));
     check(view.log.text() == "one\ntwo\n");
 };

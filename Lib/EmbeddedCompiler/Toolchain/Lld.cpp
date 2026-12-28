@@ -1,8 +1,8 @@
 #include "Lld.h"
 
+#include "Platform.h"
 #include "Toolchain.h"
 
-#include <lld/Common/Driver.h>
 #include <lld/Common/ErrorHandler.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Support/CrashRecoveryContext.h>
@@ -10,8 +10,6 @@
 #include <llvm/Support/Process.h>
 
 #include <utility>
-
-LLD_HAS_DRIVER(elf)
 
 namespace EmbeddedCompiler::Toolchain
 {
@@ -35,22 +33,6 @@ struct ExitHook
 llvm::ManagedStatic<ExitHook> exitHook;
 
 auto broken = false;
-
-bool rejectFormat(llvm::ArrayRef<const char*>,
-                  llvm::raw_ostream&,
-                  llvm::raw_ostream& error,
-                  bool,
-                  bool)
-{
-    error << "ld.lld: error: only ELF output is supported\n";
-    return false;
-}
-
-constexpr lld::DriverDef drivers[] = {{lld::Gnu, &lld::elf::link},
-                                      {lld::MinGW, &rejectFormat},
-                                      {lld::WinLink, &rejectFormat},
-                                      {lld::Darwin, &rejectFormat},
-                                      {lld::Wasm, &rejectFormat}};
 } // namespace
 
 int runLld(llvm::ArrayRef<const char*> arguments,
@@ -67,11 +49,11 @@ int runLld(llvm::ArrayRef<const char*> arguments,
     // Lets lldMain() return after a fatal error on this thread.
     llvm::CrashRecoveryContext::Enable();
 
-    auto all = LinkerArguments {"ld.lld"};
+    auto all = LinkerArguments {Platform::getLldName()};
     all.append(arguments.begin(), arguments.end());
 
     exitHook->callback = std::move(beforeExit);
-    auto result = lld::lldMain(all, out, error, drivers);
+    auto result = lld::lldMain(all, out, error, Platform::getLldDrivers());
     exitHook->callback = {};
 
     broken = !result.canRunAgain;
@@ -96,6 +78,11 @@ void exitIfLldIsBroken(int exitCode)
 std::string getLinkerCommandName()
 {
     return "ld";
+}
+
+std::string getLldCommandName()
+{
+    return Platform::getLldName();
 }
 
 int runLinker(const std::vector<std::string>& arguments)

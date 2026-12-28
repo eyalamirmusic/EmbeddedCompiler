@@ -9,8 +9,21 @@ target_include_directories(embedded-compiler-toolchain PUBLIC
 
 target_link_libraries(embedded-compiler-toolchain PRIVATE
         embedded-clang-tools
-        embedded-compiler-c-library
         embedded-llvm)
+
+if (LINUX)
+    target_sources(embedded-compiler-toolchain PRIVATE Platform-Linux.cpp)
+    target_link_libraries(embedded-compiler-toolchain PRIVATE
+            embedded-compiler-c-library)
+elseif (APPLE)
+    target_sources(embedded-compiler-toolchain PRIVATE
+            AppleSdk.cpp
+            Dsymutil.cpp
+            Platform-macOS.cpp)
+    target_link_libraries(embedded-compiler-toolchain PRIVATE embedded-dsymutil)
+else ()
+    message(FATAL_ERROR "EmbeddedCompiler does not support ${CMAKE_SYSTEM_NAME}.")
+endif ()
 
 # LLVM is built without RTTI, and deriving from its classes needs the same.
 target_compile_options(embedded-compiler-toolchain PRIVATE

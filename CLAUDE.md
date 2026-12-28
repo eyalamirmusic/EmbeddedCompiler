@@ -4,7 +4,8 @@ Guidance for Claude Code when working in this repository.
 
 EmbeddedCompiler is a C++ compiler and linker in one executable: LLVM's clang and lld,
 linked into an [eacp](https://github.com/eyalamirmusic/eacp) app. With arguments it is
-a command-line tool, with none it opens a window. ARM64 Linux with glibc only.
+a command-line tool, with none it opens a window. ARM64 only: Linux with glibc, and
+macOS with Apple's SDK.
 
 ## Build and test
 
@@ -17,10 +18,11 @@ ctest --test-dir build --output-on-failure
 - The first build compiles clang and lld (about 40 minutes, 6 GB). Later ones are
   short.
 - `cmake --build build --target ContainerCheck` tests the app in a container without
-  development packages. It needs podman and is not part of `ctest`. Run it after
-  changes to what is shipped, or to how the C library is found.
-- Tests run the real executable. Those of the window need no display, and ask for
-  Vulkan's software renderer.
+  development packages. It is for Linux only, needs podman and is not part of `ctest`.
+  Run it after changes to what is shipped, or to how the C library is found.
+- Tests run the real executable. Those of the window need no display, and on Linux ask
+  for Vulkan's software renderer.
+- `.github/workflows/build.yml` builds and tests on Linux and macOS.
 
 ## Hard rules
 
@@ -35,7 +37,8 @@ ctest --test-dir build --output-on-failure
 - `find_package(LLVMProject)` runs before `eacp_default_setup()`, so that eacp's compile
   options do not reach LLVM.
 - What the app builds may read nothing outside the app folder except the machine's
-  runtime C library. `Tests/App/SysrootTests.cpp` checks this.
+  runtime C library. `Tests/App/SysrootTests.cpp` checks this. On macOS it also reads
+  the user's Apple SDK, which cannot be shipped.
 - The app starts itself for compile jobs, and never another compiler or linker.
 - After adding or updating a dependency that is shipped or linked, update its texts in
   `ThirdParty` and the table there. Copy texts from the source that is used, never from
@@ -44,19 +47,23 @@ ctest --test-dir build --output-on-failure
 ## Layout
 
 ```
-Apps/EmbeddedCompiler/       the executable; stages what ships beside it
+Apps/EmbeddedCompiler/       the executable; stages what ships with it
 Lib/EmbeddedCompiler/
   CommandLine/               subcommands, --version and --help
-  Toolchain/                 clang and lld behind an interface free of LLVM types
-  CLibrary/                  finds the C library the process runs with
+  Toolchain/                 clang and lld behind an interface free of LLVM types;
+                             Platform.h is what each system defines in a file of its own
+  CLibrary/                  finds the C library the process runs with; Linux only
   Build/                     runs the app itself as a child and collects its output
   Window/                    editor, toolbar and log
 Tests/<Module>/              tests of a module
 Tests/App/                   tests that run the executable
 Tests/Container/             the container check
+CMake/AppData.cmake          names the folder of what ships with the app, and signs the
+                             macOS bundle; what is staged there must come before that
 CMake/FindLLVMProject.cmake  LLVM's version and options
 CMake/Sysroot.cmake          the pinned glibc and Linux header packages
-CMake/LLVMRuntimes.cmake     builds libc++ and compiler-rt with the finished app
+CMake/LLVMRuntimes.cmake     builds libc++ and compiler-rt with the finished app; on
+                             macOS only compiler-rt's builtins
 CMake/Licenses.cmake         stages the licence texts
 ThirdParty/                  licence texts, not code
 ```

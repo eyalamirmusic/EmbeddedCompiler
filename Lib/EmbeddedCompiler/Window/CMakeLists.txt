@@ -3,6 +3,7 @@ add_library(embedded-compiler-window STATIC
         CodePane.cpp
         LogLimiter.cpp
         MainView.cpp
+        MainWindow.cpp
         Shortcuts.cpp
         Toolbar.cpp)
 

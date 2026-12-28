@@ -3,16 +3,13 @@
 #include <algorithm>
 #include <iterator>
 
-#ifdef __linux__
 #include <dlfcn.h>
 #include <link.h>
-#endif
 
 namespace EmbeddedCompiler
 {
 namespace
 {
-#ifdef __linux__
 // The dynamic loader resolves the name, as it did for this process, so no folder
 // has to be guessed.
 class LoadedLibrary
@@ -62,7 +59,6 @@ std::string findLoader()
 
     return info.dli_fname;
 }
-#endif
 
 void addAsNeeded(std::vector<std::string>& arguments,
                  const std::vector<std::string>& paths)
@@ -86,8 +82,6 @@ std::string findPart(const CLibrary& library, const std::string& name)
 CLibrary findRunningCLibrary()
 {
     auto library = CLibrary {};
-
-#ifdef __linux__
     auto libc = LoadedLibrary {"libc.so.6"};
 
     library.libc = libc.getPath();
@@ -99,7 +93,6 @@ CLibrary findRunningCLibrary()
             {"pthread", LoadedLibrary {"libpthread.so.0"}.getPath()},
             {"dl", LoadedLibrary {"libdl.so.2"}.getPath()},
             {"rt", LoadedLibrary {"librt.so.1"}.getPath()}};
-#endif
 
     return library;
 }

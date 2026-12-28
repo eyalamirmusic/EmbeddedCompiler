@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.31)
+
+# LLVM and eacp must be built for the same version, so set this before project().
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "The oldest macOS to run on.")
+
 project(EmbeddedCompiler VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -14,10 +18,15 @@ endif ()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
 
+include(AppData)
 find_package(LLVMProject REQUIRED)
-include(Sysroot)
-include(LLVMRuntimes)
 include(Licenses)
+include(LLVMRuntimes)
+
+if (LINUX)
+    include(Sysroot)
+endif ()
+
 find_package(eacp REQUIRED)
 find_package(ECode REQUIRED)
 eacp_default_setup()

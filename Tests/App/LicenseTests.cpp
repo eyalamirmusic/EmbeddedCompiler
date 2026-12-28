@@ -7,8 +7,6 @@ using namespace eacp;
 
 namespace
 {
-namespace fs = std::filesystem;
-
 struct ExpectedText
 {
     const char* file;
@@ -25,12 +23,14 @@ constexpr ExpectedText expectedTexts[] = {
     {"LLVM/libcxxabi/LICENSE.TXT", "LLVM Exceptions to the Apache 2.0 License"},
     {"LLVM/libunwind/LICENSE.TXT", "LLVM Exceptions to the Apache 2.0 License"},
     {"LLVM/compiler-rt/LICENSE.TXT", "LLVM Exceptions to the Apache 2.0 License"},
+#ifdef __linux__
     {"glibc/COPYING.LIB", "GNU LESSER GENERAL PUBLIC LICENSE"},
     {"glibc/LICENSES", "GNU C Library"},
     {"glibc/debian-copyright", "GNU C Library"},
     {"linux/LICENSES/preferred/GPL-2.0", "GNU GENERAL PUBLIC LICENSE"},
     {"linux/LICENSES/exceptions/Linux-syscall-note", "user programs"},
     {"linux/debian-copyright", "Linux"},
+#endif
     {"tree-sitter/LICENSE", "MIT"},
     {"tree-sitter-c/LICENSE", "MIT"},
     {"tree-sitter-cpp/LICENSE", "MIT"},
@@ -39,9 +39,9 @@ constexpr ExpectedText expectedTexts[] = {
     {"glslang/LICENSE.txt", "The Khronos Group"}};
 } // namespace
 
-auto tLicenses = test("Licenses/areStagedBesideTheExecutable") = []
+auto tLicenses = test("Licenses/areStagedInTheDataFolder") = []
 {
-    auto folder = fs::path {EMBEDDED_COMPILER_APP}.parent_path() / "licenses";
+    auto folder = getDataFolder() / "licenses";
 
     for (const auto& [file, part]: expectedTexts)
     {

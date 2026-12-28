@@ -2,8 +2,7 @@
 
 #include "Cc1.h"
 #include "Lld.h"
-
-#include <EmbeddedCompiler/CLibrary/CLibrary.h>
+#include "Platform.h"
 
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/DiagnosticIDs.h>
@@ -41,11 +40,8 @@ namespace EmbeddedCompiler::Toolchain
 namespace
 {
 using ClangArguments = llvm::SmallVector<const char*, 256>;
-using DefaultArguments = llvm::SmallVector<const char*, 16>;
 using FailingCommands =
     llvm::SmallVector<std::pair<int, const clang::driver::Command*>, 4>;
-
-constexpr auto systemToolchainOption = llvm::StringLiteral {"--system-toolchain"};
 
 std::string getExecutablePath()
 {
@@ -55,7 +51,7 @@ std::string getExecutablePath()
 
 std::string getLibraryDirectory(llvm::StringRef executable)
 {
-    auto path = llvm::SmallString<256> {llvm::sys::path::parent_path(executable)};
+    auto path = llvm::SmallString<256> {Platform::getDataDirectory(executable)};
     llvm::sys::path::append(path, "lib");
 
     return std::string {path};
@@ -65,15 +61,6 @@ std::string getResourceDirectory(llvm::StringRef executable)
 {
     auto path = llvm::SmallString<256> {getLibraryDirectory(executable)};
     llvm::sys::path::append(path, "clang", CLANG_VERSION_MAJOR_STRING);
-
-    return std::string {path};
-}
-
-// Has the C library's headers and link-time files, but no runtime C library.
-std::string getShippedSysroot(llvm::StringRef executable)
-{
-    auto path = llvm::SmallString<256> {llvm::sys::path::parent_path(executable)};
-    llvm::sys::path::append(path, "sysroot");
 
     return std::string {path};
 }
@@ -112,58 +99,12 @@ bool isLinkJob(const clang::driver::Command& job)
     return job.getSource().getKind() == clang::driver::Action::LinkJobClass;
 }
 
-bool asksForOther(const llvm::opt::ArgList& arguments,
-                  llvm::opt::OptSpecifier option,
-                  llvm::StringRef shipped)
-{
-    const auto* argument = arguments.getLastArg(option);
-
-    return argument != nullptr && argument->getValue() != shipped;
-}
-
-// Asks for the runtime libraries beside the executable, except where that clashes
-// with the user's own choice, which only another sysroot can satisfy:
-//
-// - libstdc++ unwinds with libgcc_s, which cannot share a stack with libunwind, so
-//   it gets clang's usual libgcc for everything.
-// - clang rejects libunwind together with libgcc.
-DefaultArguments getRuntimeSelection(const llvm::opt::ArgList& userArguments)
-{
-    namespace options = clang::options;
-
-    if (asksForOther(userArguments, options::OPT_stdlib_EQ, "libc++"))
-        return {};
-
-    if (asksForOther(userArguments, options::OPT_rtlib_EQ, "compiler-rt"))
-        return {"-stdlib=libc++"};
-
-    return {"-stdlib=libc++", "--rtlib=compiler-rt", "--unwindlib=libunwind"};
-}
-
-// clang compiles for position-independent executables by default, and most C++ code
-// built that way cannot go into a shared library.
-bool needsSharedLibraryCode(const llvm::opt::ArgList& userArguments)
-{
-    namespace options = clang::options;
-
-    return userArguments.hasArg(options::OPT_shared)
-           && !userArguments.hasArg(options::OPT_c, options::OPT_S, options::OPT_E)
-           && !userArguments.hasArg(options::OPT_fPIC,
-                                    options::OPT_fno_PIC,
-                                    options::OPT_fpic,
-                                    options::OPT_fno_pic,
-                                    options::OPT_fPIE,
-                                    options::OPT_fno_PIE,
-                                    options::OPT_fpie,
-                                    options::OPT_fno_pie);
-}
-
 // Removes our own option, which clang does not know. Whatever follows "--" is an
 // input file.
 bool takeSystemToolchainOption(ClangArguments& arguments)
 {
     auto isOption = [](const char* argument)
-    { return llvm::StringRef {argument} == systemToolchainOption; };
+    { return llvm::StringRef {argument} == Platform::systemToolchainOption; };
 
     auto* end = llvm::find_if(arguments,
                               [](const char* argument)
@@ -176,8 +117,8 @@ bool takeSystemToolchainOption(ClangArguments& arguments)
 }
 
 // Makes the driver plan for lld, name this executable as the linker without
-// looking for one on the machine, and use the shipped sysroot and runtime
-// libraries. These go before the user's own arguments, so that the user's win.
+// looking for one on the machine, and use the platform's defaults. These go before
+// the user's own arguments, so that the user's win.
 void addDefaults(ClangArguments& arguments,
                  const std::string& executable,
                  llvm::StringSaver& saver)
@@ -193,76 +134,15 @@ void addDefaults(ClangArguments& arguments,
         llvm::opt::Visibility {clang::options::ClangOption});
 
     auto defaults =
-        DefaultArguments {"--start-no-unused-arguments",
-                          "-fuse-ld=lld",
-                          saver.save("--ld-path=" + executable).data()};
+        Platform::DefaultArguments {"--start-no-unused-arguments",
+                                    "-fuse-ld=lld",
+                                    saver.save("--ld-path=" + executable).data()};
 
-    if (needsSharedLibraryCode(userArguments))
-        defaults.push_back("-fPIC");
-
-    if (useShipped)
-    {
-        defaults.push_back(
-            saver.save("--sysroot=" + getShippedSysroot(executable)).data());
-        defaults.append(getRuntimeSelection(userArguments));
-    }
-
+    defaults.append(
+        Platform::getDefaultArguments(userArguments, executable, useShipped, saver));
     defaults.push_back("--end-no-unused-arguments");
 
     arguments.insert(arguments.begin() + 1, defaults.begin(), defaults.end());
-}
-
-bool usesShippedSysroot(const clang::driver::Compilation& compilation,
-                        llvm::StringRef executable)
-{
-    return compilation.getDriver().SysRoot == getShippedSysroot(executable);
-}
-
-// The option that asks for something the shipped sysroot leaves out: GCC's
-// libraries, or the static C library.
-const llvm::opt::Arg*
-    findUnshippedLibrary(const clang::driver::Compilation& compilation)
-{
-    namespace options = clang::options;
-
-    const auto& arguments = compilation.getArgs();
-
-    for (const auto option: {options::OPT_stdlib_EQ,
-                             options::OPT_rtlib_EQ,
-                             options::OPT_unwindlib_EQ})
-    {
-        const auto* argument = arguments.getLastArg(option);
-
-        if (argument != nullptr
-            && llvm::is_contained({"libstdc++", "libgcc"},
-                                  llvm::StringRef {argument->getValue()}))
-            return argument;
-    }
-
-    if (llvm::any_of(compilation.getJobs(), isLinkJob))
-        return arguments.getLastArg(options::OPT_static, options::OPT_static_pie);
-
-    return nullptr;
-}
-
-bool reportUnshippedLibrary(const clang::driver::Compilation& compilation,
-                            llvm::StringRef executable,
-                            llvm::StringRef programName)
-{
-    if (!usesShippedSysroot(compilation, executable))
-        return false;
-
-    const auto* option = findUnshippedLibrary(compilation);
-
-    if (option == nullptr)
-        return false;
-
-    llvm::errs() << programName << ": error: '"
-                 << option->getAsString(compilation.getArgs())
-                 << "' needs libraries that do not ship with this compiler; add '"
-                 << systemToolchainOption << "' to use the machine's own\n";
-
-    return true;
 }
 
 // The option, from the command line or a configuration file, that asks for
@@ -310,13 +190,13 @@ bool reportUnsupportedJobs(const clang::driver::JobList& jobs,
 {
     for (const auto& job: jobs)
     {
-        if (isCc1Job(job))
+        if (isCc1Job(job) || Platform::findBuiltInTool(job) != nullptr)
             continue;
 
         const auto linksHere = isLinkJob(job) && job.getExecutable() == executable;
         const auto& target = job.getCreator().getToolChain().getTriple();
 
-        if (linksHere && target.isOSBinFormatELF())
+        if (linksHere && Platform::canLinkFor(target))
             continue;
 
         llvm::errs() << programName << ": error: ";
@@ -374,25 +254,32 @@ private:
     const clang::driver::Compilation& compilation;
 };
 
-// Points a link job at the C library this process runs with, whose link-time names
-// the shipped sysroot does not have.
-void useRunningCLibrary(clang::driver::Command& job,
-                        const clang::driver::Compilation& compilation)
+class BuiltInToolCommand final : public clang::driver::Command
 {
-    const auto library = findRunningCLibrary();
-    auto arguments = llvm::opt::ArgStringList {};
+public:
+    BuiltInToolCommand(const Command& job, Platform::BuiltInTool toolToUse)
+        : Command(job)
+        , tool(toolToUse)
+    {
+    }
 
-    for (const auto* argument: job.getArguments())
-        for (const auto& resolved: resolveLinkerArgument(library, argument))
-            arguments.push_back(compilation.getArgs().MakeArgString(resolved));
+    int Execute(llvm::ArrayRef<std::optional<llvm::StringRef>>,
+                std::string*,
+                bool* executionFailed) const override
+    {
+        if (executionFailed != nullptr)
+            *executionFailed = false;
 
-    job.replaceArguments(std::move(arguments));
-}
+        return tool(getArguments());
+    }
+
+private:
+    Platform::BuiltInTool tool;
+};
 
 void bringJobsInProcess(clang::driver::Compilation& compilation,
                         llvm::StringRef executable)
 {
-    const auto shipped = usesShippedSysroot(compilation, executable);
     const auto* subcommand =
         compilation.getArgs().MakeArgString(getLinkerCommandName());
 
@@ -400,10 +287,12 @@ void bringJobsInProcess(clang::driver::Compilation& compilation,
     {
         if (isLinkJob(*job))
         {
-            if (shipped)
-                useRunningCLibrary(*job, compilation);
-
+            Platform::prepareLinkJob(*job, compilation, executable);
             job = std::make_unique<LldCommand>(*job, subcommand, compilation);
+        }
+        else if (const auto tool = Platform::findBuiltInTool(*job))
+        {
+            job = std::make_unique<BuiltInToolCommand>(*job, tool);
         }
 
         // The driver otherwise starts one process per job when there are several.
@@ -476,7 +365,8 @@ int runDriver(const std::string& executable,
                                          "clang LLVM compiler",
                                          files};
     // The driver looks for libc++ and libunwind in ../include and ../lib of its own
-    // folder, and ours are in include and lib beside the executable.
+    // folder, and ours are in include and lib of the data directory. On macOS there is
+    // no include, so that the driver goes on to the SDK's libc++.
     driver.Dir = getLibraryDirectory(executable);
     driver.ResourceDir = getResourceDirectory(executable);
     driver.CC1Main = cc1;
@@ -493,7 +383,7 @@ int runDriver(const std::string& executable,
     if (reportOtherLinker(*compilation, executable, programName))
         return 1;
 
-    if (reportUnshippedLibrary(*compilation, executable, programName))
+    if (Platform::reportMissingFiles(*compilation, executable, programName))
         return 1;
 
     if (!onlyPrintsJobs(*compilation)

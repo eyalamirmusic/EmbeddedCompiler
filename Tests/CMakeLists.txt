@@ -2,9 +2,17 @@ set(CMAKE_FOLDER Tests)
 
 find_package(NanoTest REQUIRED)
 
-add_subdirectory(CLibrary)
+# What has to be built before the tests that run the app.
+set(app_targets EmbeddedCompiler EmbeddedCompiler-runtimes)
+
+if (LINUX)
+    add_subdirectory(CLibrary)
+    add_subdirectory(Container)
+elseif (APPLE)
+    list(APPEND app_targets EmbeddedCompiler-signature)
+endif ()
+
 add_subdirectory(CommandLine)
 add_subdirectory(App)
 add_subdirectory(Build)
 add_subdirectory(Window)
-add_subdirectory(Container)

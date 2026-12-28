@@ -1,7 +1,5 @@
 #include "BuildState.h"
 
-#include <format>
-
 namespace EmbeddedCompiler
 {
 namespace
@@ -11,12 +9,13 @@ std::string getFailureText(int exitCode)
     if (exitCode == 0)
         return "Failed: the compiler wrote no file";
 
-    return std::format("Failed (exit code {})", exitCode);
+    return eacp::Strings::format("Failed (exit code {})", exitCode);
 }
 
 std::string getTimeoutText(eacp::Time::MS timeout)
 {
-    return std::format("Timed out after {:g} s", (double) timeout.count / 1000.0);
+    return eacp::Strings::format("Timed out after {:g} s",
+                                 (double) timeout.count / 1000.0);
 }
 } // namespace
 
@@ -35,7 +34,7 @@ BuildState getFinishedState(const BuildResult& result, const BuildSettings& sett
     switch (result.status)
     {
         case BuildStatus::succeeded:
-            return {.status = "Succeeded: " + result.file.str(),
+            return {.status = "Succeeded: " + result.file.fileName(),
                     .tone = StatusTone::good};
 
         case BuildStatus::failed:
@@ -43,8 +42,8 @@ BuildState getFinishedState(const BuildResult& result, const BuildSettings& sett
                     .tone = StatusTone::bad};
 
         case BuildStatus::crashed:
-            return {.status = std::format("The compiler crashed (exit code {})",
-                                          result.exitCode),
+            return {.status = eacp::Strings::format(
+                        "The compiler crashed (exit code {})", result.exitCode),
                     .tone = StatusTone::bad};
 
         case BuildStatus::cancelled:

@@ -2,8 +2,19 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <string>
+
 using namespace nano;
 using namespace eacp;
+
+namespace
+{
+#ifdef __APPLE__
+const auto lldVersion = std::string {"LLD 23.1.8\n"};
+#else
+const auto lldVersion = std::string {"LLD 23.1.8 (compatible with GNU linkers)\n"};
+#endif
+} // namespace
 
 auto tVersion = test("App/versionPrintsAndExitsWithoutAWindow") = []
 {
@@ -15,7 +26,7 @@ auto tVersion = test("App/versionPrintsAndExitsWithoutAWindow") = []
     check(result.output
           == "EmbeddedCompiler 0.1.0\n"
              "clang version 23.1.8\n"
-             "LLD 23.1.8 (compatible with GNU linkers)\n");
+                 + lldVersion);
     check(result.errorOutput.empty());
 };
 

@@ -7,4 +7,4 @@ nano_add_executable(BuildTests
 target_compile_definitions(BuildTests PRIVATE
         EMBEDDED_COMPILER_APP="$<TARGET_FILE:EmbeddedCompiler>")
 
-add_dependencies(BuildTests EmbeddedCompiler EmbeddedCompiler-runtimes)
+add_dependencies(BuildTests ${app_targets})

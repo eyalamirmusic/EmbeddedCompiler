@@ -3,10 +3,11 @@
 A C++ compiler and linker in one executable, built on
 [eacp](https://github.com/eyalamirmusic/eacp) and LLVM's clang and lld. It has two
 modes: with arguments it is a command-line tool, and with none it opens a window with
-a code editor. The machine that runs it needs no compiler and no development
-packages.
+a code editor. A Linux machine that runs it needs no compiler and no development
+packages. A Mac needs Apple's SDK, which cannot be shipped: install the Command Line
+Tools (`xcode-select --install`) or Xcode.
 
-> **Early stage.** ARM64 Linux with glibc only. See [Limits](#limits).
+> **Early stage.** ARM64 only: Linux with glibc, and macOS. See [Limits](#limits).
 
 ## Usage
 
@@ -18,20 +19,29 @@ EmbeddedCompiler ld -shared file.o -o libfile.so
 ```
 
 `c++` and `cc` take the arguments of `clang++` and `clang`, and `ld` those of
-`ld.lld`. Everything runs inside EmbeddedCompiler: no other compiler, assembler or
-linker is started. Linking always uses the built-in lld, for ELF files only, so
-asking for another linker with `-fuse-ld=` or `--ld-path=` is an error.
+`ld.lld`, or of `ld64.lld` on macOS. Everything runs inside EmbeddedCompiler: no other
+compiler, assembler or linker is started. Linking always uses the built-in lld, and
+only for the system it runs on, so asking for another linker with `-fuse-ld=` or
+`--ld-path=` is an error.
+
+The `ld` line above is for Linux. On macOS `ld` needs `-arch` and `-platform_version`,
+which `c++` and `cc` pass by themselves.
 
 A one-command `-shared` build compiles with `-fPIC` unless you pass a PIC or PIE
 option yourself. Objects compiled separately with `-c` need `-fPIC` for a shared
 library.
 
+On macOS, compiling and linking with `-g` in one command also writes
+`<output>.dSYM`, which holds the debug information. Keep it beside the output for the
+debugger to find.
+
 ### The window
 
-Edit the C++ source, press Build (or Ctrl+B or Ctrl+Enter) and read the compiler's
-output below it. The result is a shared library, or a program when Executable is
-ticked. The toolbar shows its path; the file is deleted by the next build that
-succeeds and when the window closes, so copy it to keep it.
+Edit the C++ source, press Build (or Ctrl+B or Ctrl+Enter, with Command in place of
+Ctrl on macOS) and read the compiler's output below it. The result is a shared
+library, or a program when Executable is ticked. The last line of the log shows its
+path; the file is deleted by the next build that succeeds and when the window closes,
+so copy it to keep it.
 
 ### What ships beside the executable
 
@@ -45,12 +55,22 @@ location:
   `crtn.o`, `libc_nonshared.a`), and Linux 6.1's headers.
 - `licenses`: the licence texts of all of it and of what the executable contains.
 
-In the build folder CMake's own files are there too, and need not be copied.
+On macOS they are in `Contents/Resources` of `EmbeddedCompiler.app`, which is signed as
+a whole: copy all of it, and change nothing inside. There is no `include` or `sysroot`,
+and `lib` has only clang's own headers and compiler-rt's helper routines, which
+`__builtin_available` needs. The rest, Apple's C++ library included, comes from the
+SDK. That is the first found of `SDKROOT`, the developer tools chosen with
+`DEVELOPER_DIR` or `xcode-select`, the Command Line Tools, and Xcode.
 
-The C library itself is the machine's own, which every program already uses:
+In the build folder on Linux, CMake's own files are there too, and need not be copied.
+
+The C library itself is the machine's own, which every program already uses: on Linux,
 EmbeddedCompiler links with the `libc.so.6` it is itself running with.
 
 ### Options that differ from clang
+
+These are for Linux. On macOS `--system-toolchain` has no effect, and your own
+`-isysroot` or `--sysroot=` replaces the SDK that EmbeddedCompiler found.
 
 - `--system-toolchain`, which clang does not have, turns the shipped defaults off, so
   that clang looks for the machine's GCC, C++ library and C library headers, which
@@ -68,23 +88,45 @@ EmbeddedCompiler links with the `libc.so.6` it is itself running with.
 
 ## Limits
 
-- ARM64 Linux with glibc only: no x86_64, macOS or Windows.
+- ARM64 only: Linux with glibc, and macOS. Intel Macs are untested, and Windows is not
+  supported yet.
+- The window cannot open or save files.
+
+On Linux:
+
 - What it builds runs on the glibc version of the machine it was built on, or a newer
   one.
 - EmbeddedCompiler itself needs a glibc about as new as that of the machine it was
   compiled on, and the desktop's graphics and font libraries (Wayland, X11, FreeType,
   HarfBuzz, Fontconfig) even as a command-line tool.
-- The window cannot open or save files.
 - The shipped libc++ has the inline namespace `std::__embedded_compiler` instead of
   `std::__1`, which keeps it apart from another libc++ in the same process. Objects
   compiled against another libc++ therefore do not link with it. A library built here
   and a program that uses another C++ library can share a plain C interface, but not
   C++ types or exceptions.
 
+On macOS:
+
+- EmbeddedCompiler is built for macOS 11.0 or newer, but tested only on macOS 27.
+- What it builds needs the macOS version of the machine it was built on, or the SDK's
+  if that is older. `-mmacosx-version-min=` sets another.
+- One command builds for one architecture.
+- The app is signed ad hoc and not notarized.
+- Linking with `-fsave-optimization-record` fails.
+
 ## Building
 
-Needs an ARM64 Linux machine with CMake 3.31, Ninja, Git, pkg-config, a C++20 compiler
-and the libraries of [eacp's Linux backend][eacp-linux].
+Needs an ARM64 machine with CMake 3.31, Ninja and Git.
+
+macOS (built and tested on 27) also needs Xcode, which has Git. The rest can come from
+Homebrew:
+
+```bash
+brew install cmake ninja
+```
+
+Linux also needs pkg-config, a C++20 compiler and the libraries of
+[eacp's Linux backend][eacp-linux].
 
 Fedora (built and tested on 45, with GCC 16):
 
@@ -115,7 +157,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The app is `build/Apps/EmbeddedCompiler/EmbeddedCompiler`.
+The app is `build/Apps/EmbeddedCompiler/EmbeddedCompiler`, or on macOS
+`EmbeddedCompiler.app` in the same folder, with the executable in its
+`Contents/MacOS`.
 
 The first build compiles the parts of clang and lld that the app links, always
 optimised. It took 35 to 41 minutes on a busy 10-core ARM64 machine, and a build folder
@@ -127,8 +171,9 @@ executable does.
 
 ### Downloads
 
-The first configure downloads the LLVM source archive (179 MB), two Debian packages
-with glibc's and Linux's headers (5 MB), eacp, ECode and their dependencies. To use
+The first configure downloads the LLVM source archive (179 MB), on Linux two Debian
+packages with glibc's and Linux's headers (5 MB), eacp, ECode and their dependencies.
+The last three options below are for Linux. To use
 local copies, set these when configuring, as in `-DCPM_eacp_SOURCE=<path>`:
 
 | Option | Value |

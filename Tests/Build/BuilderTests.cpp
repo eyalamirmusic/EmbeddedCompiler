@@ -142,6 +142,11 @@ auto tLibrary = test("Build/goodSourceGivesALoadableLibrary") = []
     check(result.status == BuildStatus::succeeded);
     check(result.exitCode == 0);
     check(callAnswer(result.file) == 42);
+#ifdef __APPLE__
+    check(result.file.str().ends_with("/main.dylib"));
+#else
+    check(result.file.str().ends_with("/main.so"));
+#endif
     check(recorder.output.empty());
     check(!recorder.builder->isRunning());
 };

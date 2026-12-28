@@ -24,7 +24,10 @@ int runClang(Language language, const std::vector<std::string>& arguments);
 // with it.
 std::string getLinkerCommandName();
 
-// The same contract as runClang(), for ld.lld's arguments.
+// The lld command whose arguments runLinker() takes: ld.lld or ld64.lld.
+std::string getLldCommandName();
+
+// The same contract as runClang(), for lld's arguments.
 int runLinker(const std::vector<std::string>& arguments);
 
 // One line, as the embedded tool itself reports it.

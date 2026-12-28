@@ -43,12 +43,12 @@ auto tEnabled = test("BuildState/cancelIsOnlyForARunningBuild") = []
     }
 };
 
-auto tSucceeded = test("BuildState/successNamesTheFile") = []
+auto tSucceeded = test("BuildState/successNamesOnlyTheFile") = []
 {
     const auto state = finish(
         {.status = BuildStatus::succeeded, .exitCode = 0, .file = "/tmp/a/main.so"});
 
-    check(state.status == "Succeeded: /tmp/a/main.so");
+    check(state.status == "Succeeded: main.so");
     check(state.tone == StatusTone::good);
 };
 

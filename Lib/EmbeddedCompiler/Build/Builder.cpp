@@ -19,9 +19,15 @@ namespace
 {
 constexpr auto sourceName = "main.cpp";
 
+#ifdef __APPLE__
+constexpr auto sharedLibraryName = "main.dylib";
+#else
+constexpr auto sharedLibraryName = "main.so";
+#endif
+
 std::string getFileName(BuildOutput output)
 {
-    return output == BuildOutput::sharedLibrary ? "main.so" : "main";
+    return output == BuildOutput::sharedLibrary ? sharedLibraryName : "main";
 }
 
 Processes::ProcessOptions makeCommand(const BuildSettings& settings,

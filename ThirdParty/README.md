@@ -2,7 +2,13 @@
 
 The licence texts of what the app folder ships and what the executable links
 statically, on ARM64 Linux. The build copies this folder to `licenses` beside the
-executable, together with EmbeddedCompiler's own `LICENSE`.
+executable, or in the bundle's `Contents/Resources` on macOS, together with
+EmbeddedCompiler's own `LICENSE`.
+
+The macOS app contains less: of the files below it ships only clang's headers and
+compiler-rt, and it does not link glslang, volk, Vulkan-Headers,
+VulkanMemoryAllocator or wayland-protocols. Its `licenses` leaves out only `glibc` and
+`linux`.
 
 Every text is copied unchanged from the source named here, except the
 `*-notice.txt` files and those of the Wayland protocols: each is the opening comment

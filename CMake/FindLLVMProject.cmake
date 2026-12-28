@@ -75,7 +75,8 @@ function(embedded_compiler_add_llvm)
             "${binary}/include"
             "${source}/clang/include"
             "${binary}/tools/clang/include"
-            "${source}/lld/include")
+            "${source}/lld/include"
+            "${binary}/tools/lld/include")
 
     # Some LLVM headers change with NDEBUG, so users must match LLVM's own build.
     target_compile_definitions(embedded-llvm INTERFACE NDEBUG)
@@ -88,7 +89,8 @@ function(embedded_compiler_add_llvm)
             clangSerialization
             clangOptions
             clangBasic
-            lldELF
+            $<$<PLATFORM_ID:Linux>:lldELF>
+            $<$<PLATFORM_ID:Darwin>:lldMachO>
             lldCommon
             LLVM${arch}CodeGen
             LLVM${arch}AsmParser
@@ -108,6 +110,49 @@ function(embedded_compiler_add_llvm)
     target_compile_options(embedded-clang-tools PRIVATE
             $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/GR-,-fno-rtti>)
 
+    # LLVM puts dsymutil in no library either. It collects the debug information that
+    # a linked Mach-O file only refers to.
+    if (APPLE)
+        set(dsymutil "${source}/llvm/tools/dsymutil")
+
+        add_library(embedded-dsymutil STATIC
+                "${dsymutil}/BinaryHolder.cpp"
+                "${dsymutil}/CFBundle.cpp"
+                "${dsymutil}/DebugMap.cpp"
+                "${dsymutil}/DwarfLinkerForBinary.cpp"
+                "${dsymutil}/MachODebugMapParser.cpp"
+                "${dsymutil}/MachOUtils.cpp"
+                "${dsymutil}/RelocationMap.cpp"
+                "${dsymutil}/Reproducer.cpp"
+                "${dsymutil}/SwiftModule.cpp"
+                "${dsymutil}/dsymutil.cpp")
+
+        target_include_directories(embedded-dsymutil PRIVATE
+                "${binary}/tools/dsymutil")
+        target_link_libraries(embedded-dsymutil PRIVATE
+                embedded-llvm
+                LLVMAsmPrinter
+                LLVMBitstreamReader
+                LLVMCodeGen
+                LLVMCodeGenTypes
+                LLVMDWARFLinker
+                LLVMDWARFLinkerClassic
+                LLVMDWARFLinkerParallel
+                LLVMDebugInfoDWARF
+                LLVMDebugInfoDWARFLowLevel
+                LLVMMC
+                LLVMObject
+                LLVMOption
+                LLVMRemarks
+                LLVMSupport
+                LLVMTarget
+                LLVMTargetParser
+                "-framework CoreFoundation")
+        target_compile_features(embedded-dsymutil PRIVATE cxx_std_17)
+        target_compile_options(embedded-dsymutil PRIVATE -fno-rtti)
+        add_dependencies(embedded-dsymutil DsymutilTableGen)
+    endif ()
+
     get_target_property(headers clang-resource-headers SOURCES)
 
     foreach (part MAJOR MINOR PATCH)
@@ -120,8 +165,8 @@ function(embedded_compiler_add_llvm)
             DIRECTORY "${source}/llvm"
             DEFINITION LLVM_DEFAULT_TARGET_TRIPLE)
 
-    # CLANG_RESOURCES is where clang looks for its own files, relative to the
-    # executable's folder.
+    # CLANG_RESOURCES is where clang looks for its own files, relative to the app's
+    # data folder.
     set_target_properties(embedded-llvm PROPERTIES
             LLVM_SOURCE "${source}"
             LLVM_VERSION "${MAJOR}.${MINOR}.${PATCH}"
@@ -131,15 +176,16 @@ function(embedded_compiler_add_llvm)
             CLANG_HEADER_FILES "${headers}")
 endfunction()
 
-# Places clang's built-in headers in lib/clang/<major version>/include beside the
-# target's executable. The runtime libraries are staged in the folder next to it,
-# so nothing outside include may be touched here.
+# Places clang's built-in headers in lib/clang/<major version>/include of the target's
+# data folder. The runtime libraries are staged in the folder next to it, so nothing
+# outside include may be touched here.
 function(embedded_compiler_stage_clang_headers target)
     get_target_property(resources embedded-llvm CLANG_RESOURCES)
     get_target_property(headers embedded-llvm CLANG_HEADERS)
     get_target_property(files embedded-llvm CLANG_HEADER_FILES)
 
-    set(staged "$<TARGET_FILE_DIR:${target}>/${resources}/include")
+    embedded_compiler_get_data_dir(${target} data)
+    set(staged "${data}/${resources}/include")
     set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${target}-clang-headers.stamp")
 
     add_custom_command(

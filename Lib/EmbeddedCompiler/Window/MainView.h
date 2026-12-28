@@ -31,6 +31,7 @@ public:
 
 private:
     void finish(const BuildResult& result);
+    void showBuiltFile(const eacp::FilePath& file);
 
     LogLimiter logLimiter;
     Builder builder;

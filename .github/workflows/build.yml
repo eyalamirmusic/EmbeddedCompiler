@@ -178,3 +178,100 @@ jobs:
           fi
 
           cmake --build build --target ContainerCheck
+
+  # Works like the Linux job, whose comments also explain the steps here.
+  macos-arm64:
+    name: macOS ARM64 AppleClang
+
+    # A fixed version rather than macos-latest, because the cache's key names it.
+    runs-on: macos-26
+
+    # The steps' own limits add up to less than this. Nearly all of the build is
+    # LLVM, which took the Linux job 44 minutes with an empty cache, and this runner
+    # has fewer cores.
+    timeout-minutes: 240
+
+    defaults:
+      run:
+        shell: bash
+
+    # /usr/bin/c++ only starts the selected Xcode's compiler, so the cache is checked
+    # against the version it prints and not against the file.
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_DEPEND: '1'
+      CCACHE_COMPILERCHECK: '%compiler% --version'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The runner has Xcode, CMake and Ninja.
+      - name: Install dependencies
+        run: brew install ccache
+
+      - name: Show the machine and its tools
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h .
+          xcode-select --print-path
+          c++ --version
+          cmake --version
+          ninja --version
+          ccache --version
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-macos-26-arm64-appleclang-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-macos-26-arm64-appleclang-
+
+      - name: Configure
+        timeout-minutes: 20
+        run: >
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link
+
+      - name: Build
+        id: build
+        timeout-minutes: 180
+        run: |
+          ccache --zero-stats
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+          cmake --build build
+
+      - name: Check the compiler cache
+        id: ccache
+        if: always() && steps.build.outcome != 'skipped'
+        env:
+          FINISHED: ${{ steps.build.outcome == 'success' }}
+          STARTED: ${{ steps.build.outputs.started }}
+        run: |
+          ccache --show-stats
+          df -h .
+          misses="$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')"
+
+          if [[ "$FINISHED" == true ]]; then
+            ccache --evict-older-than "$(($(date +%s) - STARTED + 60))s"
+          fi
+
+          if ((misses >= 100)); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save the compiler cache
+        if: always() && steps.ccache.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-macos-26-arm64-appleclang-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Test
+        timeout-minutes: 25
+        run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
