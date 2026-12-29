@@ -326,7 +326,7 @@ auto tMenuShortcuts = test("Window/menuLeavesTheEditorsShortcuts") = []
     {
         PressesKeys()
         {
-            for (const auto* key: {"b", "\r", "x", "c", "v", "a", "z", "y"})
+            for (const auto* key: {"b", "\r", "s", "x", "c", "v", "a", "z", "y"})
                 check(!MenuKeys::press(key));
 
             check(!MenuKeys::press("z", true));

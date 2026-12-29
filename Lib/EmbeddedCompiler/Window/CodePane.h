@@ -9,10 +9,13 @@
 namespace EmbeddedCompiler
 {
 // A code editor with the clipboard and undo shortcuts. It passes on the keys it has
-// no use for, Command::build among them.
+// no use for, Command::build and Command::save among them.
 class CodePane : public ecode::CodeEditorView
 {
 public:
+    // Colours the text as C++. Without this it is plain.
+    void highlightCpp();
+
     void keyDown(const eacp::Graphics::KeyEvent& event) override;
 
     // Commands that change the text do nothing while the pane is read-only.

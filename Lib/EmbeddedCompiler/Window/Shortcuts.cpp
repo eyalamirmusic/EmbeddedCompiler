@@ -28,6 +28,9 @@ Command getCommand(const eacp::Graphics::KeyEvent& event)
         case KeyCode::KeypadEnter:
             return Command::build;
 
+        case KeyCode::S:
+            return Command::save;
+
         case KeyCode::X:
             return Command::cut;
 

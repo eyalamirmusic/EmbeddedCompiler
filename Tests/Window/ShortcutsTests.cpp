@@ -13,6 +13,7 @@ auto tCommands = test("Shortcuts/eachKeyHasItsCommand") = []
 {
     check(getCommand(Keys::shortcut(KeyCode::B)) == Command::build);
     check(getCommand(Keys::shortcut(KeyCode::Return)) == Command::build);
+    check(getCommand(Keys::shortcut(KeyCode::S)) == Command::save);
     check(getCommand(Keys::shortcut(KeyCode::X)) == Command::cut);
     check(getCommand(Keys::shortcut(KeyCode::C)) == Command::copy);
     check(getCommand(Keys::shortcut(KeyCode::V)) == Command::paste);

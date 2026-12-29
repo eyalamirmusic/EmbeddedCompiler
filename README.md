@@ -43,6 +43,74 @@ library, or a program when Executable is ticked. The last line of the log shows 
 path; the file is deleted by the next build that succeeds and when the window closes,
 so copy it to keep it.
 
+### Plugins that reload while the app runs
+
+An app in this CMake project can have a plugin that EmbeddedCompiler compiles, not
+CMake: when the app starts, and again each time you save the plugin's source. While
+the source does not compile, the last plugin that did stays in use.
+`Apps/PluginDemo` shows the text of its `Plugin.cpp` this way: start it, edit the text
+in its window and press Ctrl+S (Command+S on macOS). You can also save the file from
+another editor.
+
+```cpp
+// Plugin.cpp
+#include <EmbeddedCompiler/Plugin/Plugin.h>
+
+std::string getMessage() { return "Hello"; }
+
+EMBEDDED_COMPILER_PLUGIN_TEXT(getMessage)
+```
+
+```cpp
+// The app, with an event loop running
+#include <EmbeddedCompiler/HotReload/PluginTarget.h>
+
+auto plugin = EmbeddedCompiler::ReloadablePlugin {EmbeddedCompiler::getPluginSettings()};
+
+plugin.onStateChanged = [&]
+{
+    if (const auto result = plugin.callText("getMessage"); result.succeeded)
+        show(result.text);
+
+    showError(plugin.getError());
+};
+```
+
+```cmake
+embedded_compiler_add_hot_reload(MyApp MyPlugin SOURCES Plugin.cpp)
+target_include_directories(MyPlugin INTERFACE Include)
+```
+
+A plugin can also use eacp's Core library, `eacp::Strings` for example. Say so with
+`EACP`:
+
+```cmake
+embedded_compiler_add_hot_reload(MyApp MyPlugin EACP SOURCES Plugin.cpp)
+```
+
+```cpp
+// Plugin.cpp
+#include <EmbeddedCompiler/Plugin/Plugin.h>
+#include <eacp/Core/Utils/Format.h>
+
+std::string getMessage() { return eacp::Strings::format("{} parts", 3); }
+
+EMBEDDED_COMPILER_PLUGIN_TEXT(getMessage)
+```
+
+The plugin has its own copy of eacp, apart from the app's: what one of them sets in
+eacp, the other does not see. Such a plugin exports only the functions named with
+`EMBEDDED_COMPILER_PLUGIN_TEXT`. The plugin's linker cannot use the app's own eacp in
+every case, so the first build with `EACP` also builds eacp's Core with
+EmbeddedCompiler, which takes about half a minute.
+
+`CMake/HotReload.cmake` lists what else `MyPlugin` takes. An exported function has no
+parameters and returns a `std::string`; only its characters cross to the app, and an
+exception arrives as a failed result. The plugin runs inside the app, so one that
+crashes or never returns takes the app with it. The app reads the plugin's source and
+EmbeddedCompiler from the folders it was built with, so this is for development and
+not for an app you ship.
+
 ### What ships beside the executable
 
 These folders have to stay beside the executable. Together they work from any

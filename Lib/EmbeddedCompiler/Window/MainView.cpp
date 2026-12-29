@@ -1,9 +1,5 @@
 #include "MainView.h"
 
-#include <ECodeSyntax/SyntaxHighlighter.h>
-
-#include <utility>
-
 namespace EmbeddedCompiler
 {
 using namespace eacp;
@@ -27,17 +23,6 @@ int main()
 }
 )";
 
-OwningPointer<ecode::Highlighter> makeHighlighter()
-{
-    auto highlighter = makeOwned<ecode::SyntaxHighlighter>(
-        ecode::SyntaxHighlighter::frameParseBudget);
-
-    if (!highlighter->isValid())
-        return {};
-
-    return OwningPointer<ecode::Highlighter> {std::move(highlighter)};
-}
-
 ecode::TextTheme getLogTheme()
 {
     auto theme = ecode::TextTheme {};
@@ -55,7 +40,7 @@ ecode::TextTheme getLogTheme()
 MainView::MainView(const BuildSettings& settings)
     : builder(settings)
 {
-    source.setHighlighter(makeHighlighter());
+    source.highlightCpp();
     source.setText(sample);
 
     log.setReadOnly(true);

@@ -5,6 +5,11 @@ set(CMAKE_BUILD_TYPE Release CACHE STRING "")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "")
 set(CMAKE_SYSROOT "@EMBEDDED_COMPILER_RUNTIMES_SYSROOT@" CACHE PATH "")
 
+# Silences what newer versions of CMake say about LLVM's own CMake files. LLVM was
+# written for macros that evaluate backslashes, and uses the old write_file().
+set(CMAKE_POLICY_DEFAULT_CMP0219 OLD CACHE STRING "")
+set(CMAKE_WARN_DEPRECATED OFF CACHE BOOL "")
+
 # The embedded compiler has no archiver of its own.
 set(CMAKE_AR "@CMAKE_AR@" CACHE FILEPATH "")
 set(CMAKE_RANLIB "@CMAKE_RANLIB@" CACHE FILEPATH "")

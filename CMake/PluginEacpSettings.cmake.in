@@ -1,0 +1,36 @@
+# The initial cache of the CMake build of eacp that plugins link with.
+
+# eacp turns link-time optimisation on for the Release configuration alone. The archives
+# must not have it: they would hold bitcode, which only the LLVM that wrote it can link.
+set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "")
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "")
+set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "")
+
+# Without debug information, and with sections that a plugin's linker can drop. The app's
+# own build shows eacp's warnings.
+foreach (language C CXX OBJC OBJCXX)
+    set(CMAKE_${language}_FLAGS "-w -ffunction-sections -fdata-sections" CACHE STRING "")
+    set(CMAKE_${language}_FLAGS_RELWITHDEBINFO "-O2 -DNDEBUG" CACHE STRING "")
+endforeach ()
+
+# The embedded compiler has no archiver of its own.
+set(CMAKE_AR "@CMAKE_AR@" CACHE FILEPATH "")
+set(CMAKE_RANLIB "@CMAKE_RANLIB@" CACHE FILEPATH "")
+set(CMAKE_MAKE_PROGRAM "@CMAKE_MAKE_PROGRAM@" CACHE FILEPATH "")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "@CMAKE_OSX_DEPLOYMENT_TARGET@" CACHE STRING "")
+
+# The empty launcher keeps out one named in the environment, such as ccache.
+foreach (language C CXX OBJC OBJCXX)
+    set(CMAKE_${language}_COMPILER_LAUNCHER "" CACHE STRING "")
+endforeach ()
+
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "@archive_folder@" CACHE PATH "")
+
+set(EACP_BUILD_GRAPHICS OFF CACHE BOOL "")
+set(EACP_BUILD_WEBVIEW OFF CACHE BOOL "")
+set(EACP_ENABLE_EXAMPLES OFF CACHE BOOL "")
+set(EACP_ENABLE_TESTS OFF CACHE BOOL "")
+
+# The sources that the app's build uses. Anything else is an error, not a download.
+set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "")
+@package_sources@

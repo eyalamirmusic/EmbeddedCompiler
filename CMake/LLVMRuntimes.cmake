@@ -1,6 +1,16 @@
 set(EMBEDDED_COMPILER_RUNTIMES_SYSROOT "" CACHE PATH
         "Sysroot whose C library headers the shipped runtime libraries are built with. Empty uses the shipped one.")
 
+# Writes the executable <folder>/<subcommand>, which runs a subcommand of the target with
+# the options before its own arguments. CMake accepts "<app>;c++" as a compiler too, but
+# some projects' checks run only its first part.
+function(embedded_compiler_write_compiler target folder subcommand options)
+    file(GENERATE
+            OUTPUT "${folder}/${subcommand}"
+            CONTENT "#!/bin/sh\nexec \"$<TARGET_FILE:${target}>\" ${subcommand} ${options} \"$@\"\n"
+            FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+endfunction()
+
 # Builds libc++, libc++abi, libunwind and compiler-rt's builtins and start files
 # with the target, which must be the compiler itself, and places them in its data
 # folder:
@@ -31,7 +41,6 @@ function(embedded_compiler_stage_runtimes target)
     set(settings "${CMAKE_CURRENT_BINARY_DIR}/${target}-runtimes-settings.cmake")
     set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${target}-runtimes.stamp")
     set(build "${CMAKE_CURRENT_BINARY_DIR}/${target}-runtimes")
-    set(app "$<TARGET_FILE:${target}>")
     embedded_compiler_get_data_dir(${target} staged)
 
     if (APPLE)
@@ -44,19 +53,14 @@ function(embedded_compiler_stage_runtimes target)
     # Leaves the file alone when nothing in it changed.
     configure_file("${template}" "${settings}" @ONLY)
 
-    # CMake accepts "<app>;c++" as a compiler, but several of compiler-rt's checks
-    # run only its first part, so the subcommands get an executable each.
-    #
     # The options leave out the compiler's own defaults that are only built here.
     set(compilers "${CMAKE_CURRENT_BINARY_DIR}/${target}-runtimes-compilers")
     set(cc_options "--unwindlib=none")
     set(c++_options "--unwindlib=none -nostdlib++")
 
     foreach (subcommand cc c++)
-        file(GENERATE
-                OUTPUT "${compilers}/${subcommand}"
-                CONTENT "#!/bin/sh\nexec \"${app}\" ${subcommand} --start-no-unused-arguments ${${subcommand}_options} --end-no-unused-arguments \"$@\"\n"
-                FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        embedded_compiler_write_compiler(${target} "${compilers}" ${subcommand}
+                "--start-no-unused-arguments ${${subcommand}_options} --end-no-unused-arguments")
     endforeach ()
 
     set(configure
@@ -126,4 +130,5 @@ function(embedded_compiler_stage_runtimes target)
 
     add_custom_target(${target}-runtimes ALL DEPENDS "${stamp}")
     add_dependencies(${target}-runtimes ${target})
+    set_property(TARGET ${target}-runtimes PROPERTY RUNTIMES_STAMP "${stamp}")
 endfunction()

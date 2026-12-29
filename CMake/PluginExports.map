@@ -1,0 +1,5 @@
+/* The exported name is that of EMBEDDED_COMPILER_PLUGIN_TEXT. */
+{
+    global: embeddedCompilerText_*;
+    local: *;
+};

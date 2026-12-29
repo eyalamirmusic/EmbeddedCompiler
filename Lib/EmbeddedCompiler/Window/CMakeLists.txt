@@ -1,6 +1,7 @@
 add_library(embedded-compiler-window STATIC
         BuildState.cpp
         CodePane.cpp
+        EditorMenuBar.cpp
         LogLimiter.cpp
         MainView.cpp
         MainWindow.cpp

@@ -8,6 +8,7 @@ enum class Command
 {
     none,
     build,
+    save,
     cut,
     copy,
     paste,

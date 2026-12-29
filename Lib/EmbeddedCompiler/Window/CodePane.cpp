@@ -1,22 +1,36 @@
 #include "CodePane.h"
 
+#include <ECodeSyntax/SyntaxHighlighter.h>
+
 #include <eacp/Core/App/Clipboard.h>
+
+#include <utility>
 
 namespace EmbeddedCompiler
 {
 using namespace eacp;
 
+void CodePane::highlightCpp()
+{
+    auto cpp = makeOwned<ecode::SyntaxHighlighter>(
+        ecode::SyntaxHighlighter::frameParseBudget);
+
+    if (cpp->isValid())
+        setHighlighter(OwningPointer<ecode::Highlighter> {std::move(cpp)});
+}
+
 void CodePane::keyDown(const Graphics::KeyEvent& event)
 {
     const auto command = getCommand(event);
+    const auto isForTheOwner = command == Command::build || command == Command::save;
 
-    if (command != Command::none && command != Command::build)
+    if (command != Command::none && !isForTheOwner)
     {
         run(command);
         return;
     }
 
-    if (command == Command::build || !editorWidget().keyDown(event))
+    if (isForTheOwner || !editorWidget().keyDown(event))
         passKeyOn();
 }
 

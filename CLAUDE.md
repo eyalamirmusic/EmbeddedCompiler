@@ -54,6 +54,10 @@ Lib/EmbeddedCompiler/
                              Platform.h is what each system defines in a file of its own
   CLibrary/                  finds the C library the process runs with; Linux only
   Build/                     runs the app itself as a child and collects its output
+  Plugin/, HotReload/        a plugin's own header, and the host that compiles and reloads
+                             it (CMake/HotReload.cmake; Apps/PluginDemo is the demo).
+                             CMake/PluginEacp.cmake: the copy of eacp a plugin links with,
+                             which the finished app builds
   Window/                    editor, toolbar and log
 Tests/<Module>/              tests of a module
 Tests/App/                   tests that run the executable

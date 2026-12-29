@@ -1,14 +1,12 @@
 #include "Builder.h"
 
 #include "LineBuffer.h"
+#include "PrivateFolder.h"
 
 #include <eacp/Core/Process/BuildRunner.h>
 #include <eacp/Core/Threads/AsyncScope.h>
-#include <eacp/Core/Utils/StdPath.h>
 
 #include <exception>
-#include <filesystem>
-#include <system_error>
 #include <utility>
 
 namespace EmbeddedCompiler
@@ -35,11 +33,8 @@ Processes::ProcessOptions makeCommand(const BuildSettings& settings,
 {
     auto options = Processes::ProcessOptions {};
     options.executable = Files::absolute(settings.compiler).str();
-    options.workingDirectory = folder.str();
     options.noWindow = true;
-
-    for (const auto* name: {"TMPDIR", "TMP", "TEMP"})
-        options.environment.push_back({name, folder.str()});
+    runInside(folder, options);
 
     options.arguments.push_back("c++");
 
@@ -55,15 +50,6 @@ Processes::ProcessOptions makeCommand(const BuildSettings& settings,
         options.arguments.push_back(argument);
 
     return options;
-}
-
-void createPrivateFolder(const FilePath& folder)
-{
-    Files::createDirectories(folder);
-
-    auto ignored = std::error_code {};
-    std::filesystem::permissions(
-        toStdPath(folder), std::filesystem::perms::owner_all, ignored);
 }
 
 BuildStatus getStatus(const Processes::ProcessResult& process)
