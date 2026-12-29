@@ -25,7 +25,7 @@ ctest --test-dir build --output-on-failure
   Run it after changes to what is shipped, or to how the C library is found.
 - Tests run the real executable. Those of the window need no display, and on Linux ask
   for Vulkan's software renderer.
-- `.github/workflows/build.yml` builds and tests on Linux and macOS.
+- `.github/workflows/build.yml` builds and tests on Linux, macOS and Windows.
 
 ## Hard rules
 

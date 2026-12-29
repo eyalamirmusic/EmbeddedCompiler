@@ -275,3 +275,125 @@ jobs:
       - name: Test
         timeout-minutes: 25
         run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
+
+  # Works like the Linux job, whose comments also explain the steps here.
+  windows-x64:
+    name: Windows x64 MSVC
+
+    # The image with Visual Studio 2026. A fixed version rather than windows-latest,
+    # because the cache's key names it.
+    runs-on: windows-2025-vs2026
+
+    # The steps' own limits add up to less than this. If an empty cache makes the
+    # build run into its limit, the next run continues from what this one compiled.
+    timeout-minutes: 355
+
+    # Not bash, which has a link.exe of its own that is not Microsoft's.
+    defaults:
+      run:
+        shell: pwsh
+
+    # EACP_D3D12_WARP asks for Direct3D's software renderer. The runner has no GPU.
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_DEPEND: '1'
+      CCACHE_COMPILERCHECK: content
+      EACP_D3D12_WARP: '1'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The runner has Visual Studio, CMake and Ninja. Its ccache is an old one that
+      # comes with Strawberry Perl, so this puts ccache's own release before it.
+      - name: Install ccache
+        env:
+          NAME: ccache-4.14.4-windows-x86_64
+          URL: https://github.com/ccache/ccache/releases/download/v4.14.4
+          SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          $zip = "$env:RUNNER_TEMP\$env:NAME.zip"
+          Invoke-WebRequest "$env:URL/$env:NAME.zip" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SHA256) {
+            throw "The hash of $zip is not the expected one."
+          }
+
+          Expand-Archive $zip $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP\$env:NAME" >> $env:GITHUB_PATH
+
+      # The same action, at the same commit, as in eacp's own Windows lanes.
+      - name: Set up the MSVC environment
+        uses: egor-tensin/vs-shell@54e4148eac794e4580591c2e0b7750f14b7891fc # v2
+        with:
+          arch: x64
+
+      - name: Show the machine and its tools
+        run: |
+          $env:NUMBER_OF_PROCESSORS
+          Get-PSDrive -PSProvider FileSystem
+          (Get-Command cl, link, cmake, ninja, ccache).Source
+          "MSVC $env:VCToolsVersion, Windows SDK $env:WindowsSDKVersion"
+          cmake --version
+          ninja --version
+          ccache --version
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-windows-2025-x64-msvc-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-2025-x64-msvc-
+
+      # The debug information goes into the object files because ccache cannot cache a
+      # compilation that writes it to a PDB shared by the whole target. LLVM, always a
+      # release build, has none.
+      - name: Configure
+        timeout-minutes: 30
+        run: >
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug>:Embedded>'
+          -DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link
+
+      - name: Build
+        id: build
+        timeout-minutes: 270
+        run: |
+          ccache --zero-stats
+          "started=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_OUTPUT
+          cmake --build build
+
+      - name: Check the compiler cache
+        id: ccache
+        if: always() && steps.build.outcome != 'skipped'
+        shell: bash
+        env:
+          FINISHED: ${{ steps.build.outcome == 'success' }}
+          STARTED: ${{ steps.build.outputs.started }}
+        run: |
+          ccache --show-stats
+          df -h .
+          misses="$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')"
+
+          if [[ "$FINISHED" == true ]]; then
+            ccache --evict-older-than "$(($(date +%s) - STARTED + 60))s"
+          fi
+
+          if ((misses >= 100)); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save the compiler cache
+        if: always() && steps.ccache.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-windows-2025-x64-msvc-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Test
+        timeout-minutes: 25
+        run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
