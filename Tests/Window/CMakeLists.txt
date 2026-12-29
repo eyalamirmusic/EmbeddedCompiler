@@ -1,9 +1,15 @@
+set(sources
+        BuildStateTests.cpp
+        LogLimiterTests.cpp
+        ShortcutsTests.cpp)
+
+# Uses POSIX file functions.
+if (NOT WIN32)
+    list(APPEND sources MainViewTests.cpp)
+endif ()
+
 nano_add_executable(WindowTests
-        SOURCES
-            BuildStateTests.cpp
-            LogLimiterTests.cpp
-            MainViewTests.cpp
-            ShortcutsTests.cpp
+        SOURCES ${sources}
         TARGETS embedded-compiler-window)
 
 target_compile_definitions(WindowTests PRIVATE

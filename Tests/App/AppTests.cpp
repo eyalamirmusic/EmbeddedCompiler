@@ -9,16 +9,19 @@ using namespace eacp;
 
 namespace
 {
-#ifdef __APPLE__
-const auto lldVersion = std::string {"LLD 23.1.8\n"};
-#else
+#ifdef __linux__
 const auto lldVersion = std::string {"LLD 23.1.8 (compatible with GNU linkers)\n"};
+#else
+const auto lldVersion = std::string {"LLD 23.1.8\n"};
 #endif
 } // namespace
 
 auto tVersion = test("App/versionPrintsAndExitsWithoutAWindow") = []
 {
     auto result = Processes::run(EMBEDDED_COMPILER_APP, {"--version"});
+
+    // Windows ends lines with "\r\n".
+    std::erase(result.output, '\r');
 
     check(result.launched);
     check(result.exited);

@@ -69,8 +69,15 @@ function(embedded_compiler_add_hot_reload host plugin)
 
     set(property "$<TARGET_PROPERTY:${plugin},INTERFACE")
 
-    embedded_compiler_get_response_lines(
-            "" "${property}_COMPILE_OPTIONS>" options)
+    set(compile_options "${property}_COMPILE_OPTIONS>")
+
+    # Libraries built with Microsoft's compiler can ask for its options, such as
+    # /Zc:preprocessor. EmbeddedCompiler takes clang's, and would read these as files.
+    if (WIN32)
+        set(compile_options "$<FILTER:${compile_options},EXCLUDE,^/>")
+    endif ()
+
+    embedded_compiler_get_response_lines("" "${compile_options}" options)
     embedded_compiler_get_response_lines(
             "-D" "${property}_COMPILE_DEFINITIONS>" definitions)
     embedded_compiler_get_response_lines(
@@ -91,7 +98,11 @@ function(embedded_compiler_add_hot_reload host plugin)
             "EMBEDDED_COMPILER_PLUGIN_SOURCES=${watched}")
 
     target_link_libraries(${host} PRIVATE embedded-compiler-hot-reload)
-    add_dependencies(${host} EmbeddedCompiler EmbeddedCompiler-runtimes)
+    add_dependencies(${host} EmbeddedCompiler)
+
+    if (NOT WIN32)
+        add_dependencies(${host} EmbeddedCompiler-runtimes)
+    endif ()
 
     if (APPLE)
         add_dependencies(${host} EmbeddedCompiler-signature)

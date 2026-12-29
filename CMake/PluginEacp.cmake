@@ -135,9 +135,14 @@ endfunction()
 #   EmbeddedCompiler builds, and whatever keeps their symbols out of the plugin's exports,
 # - a dependency on the targets that build those files.
 #
-# The libraries of the app itself do not fit, so EmbeddedCompiler builds its own. On Linux
-# the app's are built for GCC's C++ library. On macOS eacp's Release configuration fills
-# them with the bitcode of Apple's compiler, which EmbeddedCompiler's linker cannot read.
+# On Linux and macOS the libraries of the app itself do not fit, so EmbeddedCompiler builds
+# its own. On Linux the app's are built for GCC's C++ library. On macOS eacp's Release
+# configuration fills them with the bitcode of Apple's compiler, which EmbeddedCompiler's
+# linker cannot read.
+#
+# On Windows a plugin links with the app's own: both use Microsoft's C++ library and ABI,
+# and the C runtime that CMAKE_MSVC_RUNTIME_LIBRARY names. Link-time optimisation is off
+# for these libraries there, because only Microsoft's linker reads its objects.
 if (APPLE OR LINUX)
     embedded_compiler_get_static_link(eacp-core options archives)
     embedded_compiler_build_plugin_eacp(
@@ -170,4 +175,22 @@ elseif (LINUX)
             "-Wl,--gc-sections"
             "-Wl,-z,defs"
             "-Wl,--version-script=${EmbeddedCompiler_SOURCE_DIR}/CMake/PluginExports.map")
+elseif (WIN32)
+    embedded_compiler_get_static_link(eacp-core options archives)
+
+    # In every configuration, so that all of them build the same way.
+    foreach (archive IN LISTS archives)
+        eacp_disable_link_time_optimization(${archive})
+    endforeach ()
+
+    list(TRANSFORM archives REPLACE "(.+)" "$<TARGET_FILE:\\1>" OUTPUT_VARIABLE files)
+
+    # The items of options are names of system libraries.
+    list(TRANSFORM options PREPEND "-l")
+
+    # A DLL exports only what its code marks, so nothing has to hide the other symbols.
+    add_library(embedded-compiler-plugin-eacp INTERFACE)
+    target_link_libraries(embedded-compiler-plugin-eacp INTERFACE eacp-core)
+    target_link_options(embedded-compiler-plugin-eacp INTERFACE ${files} ${options})
+    add_dependencies(embedded-compiler-plugin-eacp ${archives})
 endif ()

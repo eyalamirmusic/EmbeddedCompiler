@@ -11,6 +11,11 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# LLVM is always a release build, and MSVC links only code of one C runtime, so a debug
+# build of the app uses the release runtime too. It is the DLL so that the app and the
+# plugins it loads can share a heap.
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+
 if (APPLE)
     enable_language(OBJCXX)
     set(CMAKE_XCODE_ATTRIBUTE_CLANG_LINK_OBJC_RUNTIME NO)

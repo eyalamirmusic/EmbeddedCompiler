@@ -1,7 +1,12 @@
+set(sources LineBufferTests.cpp)
+
+# Uses POSIX file functions.
+if (NOT WIN32)
+    list(APPEND sources BuilderTests.cpp)
+endif ()
+
 nano_add_executable(BuildTests
-        SOURCES
-            BuilderTests.cpp
-            LineBufferTests.cpp
+        SOURCES ${sources}
         TARGETS embedded-compiler-build)
 
 target_compile_definitions(BuildTests PRIVATE

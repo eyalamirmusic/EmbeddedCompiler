@@ -109,6 +109,22 @@ auto tResponseFile = test("Compile/argumentsCanComeFromAResponseFile") = []
     check(workspace.hasObject("sum.o"));
 };
 
+auto tUnicodePath = test("Compile/pathsCanHaveAnyLetters") = []
+{
+    // Hebrew and French letters, which no single Windows code page has.
+    const auto name = std::string {"\xD7\x90\xC3\xA9"};
+
+    auto workspace = Workspace {};
+    workspace.write(name + ".cpp", usesVector);
+
+    auto result = workspace.run({"c++", "-c", name + ".cpp", "-o", name + ".o"});
+
+    check(succeeded(result));
+    check(result.errorOutput.empty());
+    check(workspace.hasObject(name + ".o"));
+};
+
+#ifndef _WIN32
 auto tOtherDirectory = test("Compile/worksThroughASymlinkFromAnotherDirectory") = []
 {
     auto workspace = Workspace {};
@@ -123,3 +139,4 @@ auto tOtherDirectory = test("Compile/worksThroughASymlinkFromAnotherDirectory") 
     check(succeeded(result));
     check(workspace.hasObject("sum.o"));
 };
+#endif

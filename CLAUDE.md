@@ -4,8 +4,9 @@ Guidance for Claude Code when working in this repository.
 
 EmbeddedCompiler is a C++ compiler and linker in one executable: LLVM's clang and lld,
 linked into an [eacp](https://github.com/eyalamirmusic/eacp) app. With arguments it is
-a command-line tool, with none it opens a window. ARM64 only: Linux with glibc, and
-macOS with Apple's SDK.
+a command-line tool, with none it opens a window. It runs on ARM64 on Linux with glibc
+and on macOS with Apple's SDK, and on x64 on Windows with Visual Studio Build Tools and
+a Windows SDK.
 
 ## Build and test
 
@@ -17,6 +18,8 @@ ctest --test-dir build --output-on-failure
 
 - The first build compiles clang and lld (about 40 minutes, 6 GB). Later ones are
   short.
+- On Windows, run these in an x64 Visual Studio command prompt. The app is a windowed
+  program there: typed in cmd or PowerShell it may show no output.
 - `cmake --build build --target ContainerCheck` tests the app in a container without
   development packages. It is for Linux only, needs podman and is not part of `ctest`.
   Run it after changes to what is shipped, or to how the C library is found.
@@ -38,7 +41,8 @@ ctest --test-dir build --output-on-failure
   options do not reach LLVM.
 - What the app builds may read nothing outside the app folder except the machine's
   runtime C library. `Tests/App/SysrootTests.cpp` checks this. On macOS it also reads
-  the user's Apple SDK, which cannot be shipped.
+  the user's Apple SDK, which cannot be shipped, and on Windows the Build Tools and
+  Windows SDK.
 - The app starts itself for compile jobs, and never another compiler or linker.
 - After adding or updating a dependency that is shipped or linked, update its texts in
   `ThirdParty` and the table there. Copy texts from the source that is used, never from

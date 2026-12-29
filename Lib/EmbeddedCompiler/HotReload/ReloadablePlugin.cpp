@@ -24,6 +24,12 @@ Processes::ProcessOptions makeCommand(const PluginSettings& settings,
     // the plugin's earlier generations.
     options.arguments = {"c++", "-shared", "-fvisibility=hidden"};
 
+#ifdef _WIN32
+    // With -g, has a debugger open the copy of the PDB beside the loaded DLL. It would
+    // otherwise lock the one that the next build writes.
+    options.arguments.push_back("-Wl,-pdbaltpath:%_PDB%");
+#endif
+
     for (const auto& argument: settings.arguments)
         options.arguments.push_back(argument);
 
@@ -39,8 +45,16 @@ Plugins::HotReloadLoop::Options makeLoopOptions(const PluginSettings& settings,
     createPrivateFolder(folder);
 
     auto options = Plugins::HotReloadLoop::Options {};
+
+#ifdef _WIN32
+    // The copies are loaded from eacp's default folder. Windows cannot remove a loaded
+    // file, so the last one can outlive this process, and the next one finds it there.
+    options.modulePath = folder / "Plugin.dll";
+#else
     options.modulePath = folder / "Plugin.so";
     options.stagingDirectory = folder / "Loaded";
+#endif
+
     options.buildCommand = makeCommand(settings, folder, options.modulePath);
     options.sources.files = settings.watchedFiles;
     options.sources.pattern.clear();

@@ -38,7 +38,7 @@ int runCommandLine(const EmbeddedCompiler::Arguments& arguments)
         "Options of c++ and cc besides clang's:\n"
         "  --system-toolchain  Use the machine's C library headers, C++ library and\n"
         "                      GCC in place of the ones beside EmbeddedCompiler\n"
-        "                      (no effect on macOS)\n");
+        "                      (no effect on macOS and Windows)\n");
     commandLine.addVersionLine(EmbeddedCompiler::Toolchain::getClangVersion);
     commandLine.addVersionLine(EmbeddedCompiler::Toolchain::getLldVersion);
 
@@ -62,7 +62,11 @@ int runWindow(int argc, char** argv)
 int main(int argc, char** argv)
 {
     if (argc > 1)
-        return runCommandLine({argv + 1, argv + argc});
+    {
+        // Windows gives main() arguments in its own code page.
+        const auto arguments = Apps::utf8Arguments(argc, argv);
+        return runCommandLine({arguments.begin() + 1, arguments.end()});
+    }
 
     return runWindow(argc, argv);
 }

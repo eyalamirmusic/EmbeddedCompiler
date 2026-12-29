@@ -1,8 +1,13 @@
 set(sources
         AppTests.cpp
         CompileTests.cpp
-        LicenseTests.cpp
-        LinkTests.cpp)
+        LicenseTests.cpp)
+
+if (WIN32)
+    list(APPEND sources WindowsLinkTests.cpp)
+else ()
+    list(APPEND sources LinkTests.cpp)
+endif ()
 
 if (LINUX)
     list(APPEND sources

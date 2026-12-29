@@ -37,6 +37,9 @@ bool reportMissingFiles(const clang::driver::Compilation& compilation,
                         llvm::StringRef executable,
                         llvm::StringRef programName);
 
+// Whether clang, asked for the built-in lld, names it like this in a link job.
+bool isBuiltInLinker(llvm::StringRef linker, llvm::StringRef executable);
+
 bool canLinkFor(const llvm::Triple& target);
 
 // Changes clang's planned link job into what lld needs on this machine.

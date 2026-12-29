@@ -40,7 +40,12 @@ struct Workspace
         options.executable = executable;
         options.arguments = arguments;
         options.workingDirectory = folder.path().str();
+#ifdef _WIN32
+        options.environment = {{"TMP", path(temporaryName).str()},
+                               {"TEMP", path(temporaryName).str()}};
+#else
         options.environment = {{"TMPDIR", path(temporaryName).str()}};
+#endif
 
         return eacp::Processes::run(options);
     }
@@ -50,11 +55,17 @@ struct Workspace
 #ifdef __APPLE__
         constexpr auto* magic = "\xCF\xFA\xED\xFE";
         constexpr auto typeOffset = std::size_t {12};
+        constexpr auto relocatable = '\1';
+#elif defined(_WIN32)
+        // The machine type of x64, and the size of the header only images have.
+        constexpr auto* magic = "\x64\x86";
+        constexpr auto typeOffset = std::size_t {16};
+        constexpr auto relocatable = '\0';
 #else
         constexpr auto* magic = "\177ELF";
         constexpr auto typeOffset = std::size_t {16};
-#endif
         constexpr auto relocatable = '\1';
+#endif
 
         if (!eacp::Files::isFile(path(name)))
             return false;

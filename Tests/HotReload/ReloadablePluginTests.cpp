@@ -145,3 +145,23 @@ auto tMissingCompiler = test("HotReload/missingCompilerIsReported") = []
     check(waitForState(plugin, State::BuildFailed));
     check(!plugin.getError().empty());
 };
+
+#ifdef _WIN32
+// The linker writes a PDB too, and Windows locks files that are in use.
+auto tDebugInformation = test("HotReload/pluginWithDebugInformationReloads") = []
+{
+    auto folder = PluginFolder {};
+    folder.writeMessage("\"A\"");
+
+    auto settings = folder.settings();
+    settings.arguments.push_back("-g");
+
+    auto plugin = ReloadablePlugin {settings};
+    check(waitForGeneration(plugin, 1));
+    check(getMessage(plugin) == "A");
+
+    folder.writeMessage("\"B\"");
+    check(waitForGeneration(plugin, 2));
+    check(getMessage(plugin) == "B");
+};
+#endif

@@ -17,10 +17,18 @@ if (LINUX)
     embedded_compiler_stage_sysroot(EmbeddedCompiler)
 endif ()
 
-embedded_compiler_stage_runtimes(EmbeddedCompiler)
+# The runtime libraries are not built on Windows yet.
+if (NOT WIN32)
+    embedded_compiler_stage_runtimes(EmbeddedCompiler)
+endif ()
 
 if (APPLE)
     embedded_compiler_sign_bundle(EmbeddedCompiler)
+endif ()
+
+# clang and lld recurse deeply; this is the stack that LLVM gives its own tools.
+if (MSVC)
+    target_link_options(EmbeddedCompiler PRIVATE "LINKER:/STACK:10000000")
 endif ()
 
 eacp_set_gui_subsystem(EmbeddedCompiler)

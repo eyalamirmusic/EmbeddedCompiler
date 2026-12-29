@@ -5,9 +5,11 @@ A C++ compiler and linker in one executable, built on
 modes: with arguments it is a command-line tool, and with none it opens a window with
 a code editor. A Linux machine that runs it needs no compiler and no development
 packages. A Mac needs Apple's SDK, which cannot be shipped: install the Command Line
-Tools (`xcode-select --install`) or Xcode.
+Tools (`xcode-select --install`) or Xcode. A Windows PC needs Visual Studio Build Tools
+with the workload "Desktop development with C++", and a Windows SDK.
 
-> **Early stage.** ARM64 only: Linux with glibc, and macOS. See [Limits](#limits).
+> **Early stage.** Linux with glibc and macOS on ARM64, and Windows on x64. See
+> [Limits](#limits).
 
 ## Usage
 
@@ -19,10 +21,10 @@ EmbeddedCompiler ld -shared file.o -o libfile.so
 ```
 
 `c++` and `cc` take the arguments of `clang++` and `clang`, and `ld` those of
-`ld.lld`, or of `ld64.lld` on macOS. Everything runs inside EmbeddedCompiler: no other
-compiler, assembler or linker is started. Linking always uses the built-in lld, and
-only for the system it runs on, so asking for another linker with `-fuse-ld=` or
-`--ld-path=` is an error.
+`ld.lld`, or of `ld64.lld` on macOS and `lld-link` on Windows. Everything runs inside
+EmbeddedCompiler: no other compiler, assembler or linker is started. Linking always uses
+the built-in lld, and only for the system it runs on, so asking for another linker with
+`-fuse-ld=` or `--ld-path=` is an error.
 
 The `ld` line above is for Linux. On macOS `ld` needs `-arch` and `-platform_version`,
 which `c++` and `cc` pass by themselves.
@@ -102,7 +104,8 @@ The plugin has its own copy of eacp, apart from the app's: what one of them sets
 eacp, the other does not see. Such a plugin exports only the functions named with
 `EMBEDDED_COMPILER_PLUGIN_TEXT`. The plugin's linker cannot use the app's own eacp in
 every case, so the first build with `EACP` also builds eacp's Core with
-EmbeddedCompiler, which takes about half a minute.
+EmbeddedCompiler, which takes about half a minute. On Windows the plugin links with the
+app's, and nothing is built twice.
 
 `CMake/HotReload.cmake` lists what else `MyPlugin` takes. An exported function has no
 parameters and returns a `std::string`; only its characters cross to the app, and an
@@ -130,7 +133,11 @@ and `lib` has only clang's own headers and compiler-rt's helper routines, which
 SDK. That is the first found of `SDKROOT`, the developer tools chosen with
 `DEVELOPER_DIR` or `xcode-select`, the Command Line Tools, and Xcode.
 
-In the build folder on Linux, CMake's own files are there too, and need not be copied.
+On Windows there are only clang's own headers in `lib`, and `licenses`. The C and C++
+libraries come from the Build Tools and the Windows SDK.
+
+In the build folder on Linux and Windows, CMake's own files are there too, and need not
+be copied.
 
 The C library itself is the machine's own, which every program already uses: on Linux,
 EmbeddedCompiler links with the `libc.so.6` it is itself running with.
@@ -138,7 +145,8 @@ EmbeddedCompiler links with the `libc.so.6` it is itself running with.
 ### Options that differ from clang
 
 These are for Linux. On macOS `--system-toolchain` has no effect, and your own
-`-isysroot` or `--sysroot=` replaces the SDK that EmbeddedCompiler found.
+`-isysroot` or `--sysroot=` replaces the SDK that EmbeddedCompiler found. On Windows
+`--system-toolchain` has no effect either.
 
 - `--system-toolchain`, which clang does not have, turns the shipped defaults off, so
   that clang looks for the machine's GCC, C++ library and C library headers, which
@@ -156,8 +164,7 @@ These are for Linux. On macOS `--system-toolchain` has no effect, and your own
 
 ## Limits
 
-- ARM64 only: Linux with glibc, and macOS. Intel Macs are untested, and Windows is not
-  supported yet.
+- Linux with glibc and macOS on ARM64, and Windows on x64. Intel Macs are untested.
 - The window cannot open or save files.
 
 On Linux:
@@ -182,9 +189,17 @@ On macOS:
 - The app is signed ad hoc and not notarized.
 - Linking with `-fsave-optimization-record` fails.
 
+On Windows:
+
+- `c++`, `cc`, `ld` and plugins that reload are tested. Building in EmbeddedCompiler's own
+  window is not.
+- EmbeddedCompiler is a windowed program, so a command typed in cmd or PowerShell may
+  show no output.
+- What it builds needs Microsoft's Visual C++ runtime DLLs.
+
 ## Building
 
-Needs an ARM64 machine with CMake 3.31, Ninja and Git.
+Needs CMake 3.31, Ninja and Git, on an ARM64 machine or, for Windows, an x64 one.
 
 macOS (built and tested on 27) also needs Xcode, which has Git. The rest can come from
 Homebrew:
@@ -217,6 +232,9 @@ sudo apt install g++ cmake ninja-build git pkg-config \
     mesa-vulkan-drivers fonts-dejavu-core
 ```
 
+Windows (built and tested with Visual Studio 2026) also needs the Build Tools and SDK
+named at the top. Run the commands below in the "x64 Native Tools Command Prompt".
+
 Then, in the repository:
 
 ```bash
@@ -227,15 +245,16 @@ ctest --test-dir build --output-on-failure
 
 The app is `build/Apps/EmbeddedCompiler/EmbeddedCompiler`, or on macOS
 `EmbeddedCompiler.app` in the same folder, with the executable in its
-`Contents/MacOS`.
+`Contents/MacOS`. On Windows it is `EmbeddedCompiler.exe` there, and the plugin demo is
+`build\Apps\PluginDemo\PluginDemo.exe`.
 
 The first build compiles the parts of clang and lld that the app links, always
 optimised. It took 35 to 41 minutes on a busy 10-core ARM64 machine, and a build folder
 takes about 6 GB. Later builds are short, so keep the build folder.
 
-The finished executable then compiles the runtime libraries itself. They are rebuilt
-when LLVM's version, the shipped C headers or their settings change, not when the
-executable does.
+Except on Windows, the finished executable then compiles the runtime libraries itself.
+They are rebuilt when LLVM's version, the shipped C headers or their settings change, not
+when the executable does.
 
 ### Downloads
 

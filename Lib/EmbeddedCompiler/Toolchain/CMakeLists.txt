@@ -21,6 +21,8 @@ elseif (APPLE)
             Dsymutil.cpp
             Platform-macOS.cpp)
     target_link_libraries(embedded-compiler-toolchain PRIVATE embedded-dsymutil)
+elseif (WIN32)
+    target_sources(embedded-compiler-toolchain PRIVATE Platform-Windows.cpp)
 else ()
     message(FATAL_ERROR "EmbeddedCompiler does not support ${CMAKE_SYSTEM_NAME}.")
 endif ()

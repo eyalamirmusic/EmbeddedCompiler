@@ -2,6 +2,7 @@
 
 #include <EmbeddedCompiler/HotReload/PluginTarget.h>
 
+#include <eacp/Core/Plugins/DynamicLibrary.h>
 #include <eacp/Core/Process/Process.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
@@ -45,6 +46,28 @@ bool waitForMessage(ReloadablePlugin& plugin, const std::string& text)
     return waitUntil([&] { return plugin.callText("getMessage").text == text; });
 }
 
+#ifdef _WIN32
+constexpr auto moduleName = "Plugin.dll";
+constexpr auto archiveEnd = std::string_view {".lib\""};
+
+void checkSymbols(const FilePath& module)
+{
+    const auto library = Plugins::DynamicLibrary {module};
+    const auto exported = library.getFunctionNames();
+    check(exported.size() == 2);
+    check(exported[0] == "embeddedCompilerText_getMessage");
+    check(exported[1] == "embeddedCompilerText_getShared");
+
+    // The DLLs that it imports from. The app's C runtime is the release one.
+    const auto content = Files::readFile(module);
+    check(contains(content, "VCRUNTIME140.dll"));
+    check(!contains(content, "VCRUNTIME140D.dll"));
+    check(!contains(content, "EacpPluginTests.exe"));
+}
+#else
+constexpr auto moduleName = "Plugin.so";
+constexpr auto archiveEnd = std::string_view {".a\""};
+
 std::string listSymbols(const FilePath& module, Vector<std::string> arguments)
 {
     arguments.push_back(module.str());
@@ -78,6 +101,7 @@ void checkSymbols(const FilePath& module)
     check(!imported.empty());
     check(!contains(imported, "eacp"));
 }
+#endif
 
 // The static libraries that CMake names in the plugin's arguments, one quoted argument on
 // each line.
@@ -89,7 +113,7 @@ Vector<FilePath> getPluginArchives()
     Strings::forEachLine(arguments,
                          [&](std::string_view line)
                          {
-                             if (line.starts_with('"') && line.ends_with(".a\""))
+                             if (line.starts_with('"') && line.ends_with(archiveEnd))
                                  archives.push_back(line.substr(1, line.size() - 2));
                          });
 
@@ -103,6 +127,9 @@ int checkNativeMembers(const FilePath& archive)
     constexpr auto headerSize = std::size_t {60};
 #ifdef __APPLE__
     constexpr auto objectStart = std::string_view {"\xCF\xFA\xED\xFE"};
+#elif defined(_WIN32)
+    // The machine type of x64. Microsoft's compiler starts its own format with zeros.
+    constexpr auto objectStart = std::string_view {"\x64\x86"};
 #else
     constexpr auto objectStart = std::string_view {"\177ELF"};
 #endif
@@ -130,7 +157,8 @@ int checkNativeMembers(const FilePath& archive)
 
         const auto isIndex = name.starts_with("__.SYMDEF") || name.starts_with("/ ")
                              || name.starts_with("// ")
-                             || name.starts_with("/SYM64/");
+                             || name.starts_with("/SYM64/")
+                             || name.starts_with("/<");
 
         if (!isIndex)
         {
@@ -160,7 +188,7 @@ std::string catchParseError()
 
 FilePath buildPlugin(const PluginSettings& settings, const FilePath& folder)
 {
-    const auto module = folder / "Plugin.so";
+    const auto module = folder / moduleName;
     const auto result = Processes::run(settings.compiler.str(),
                                        {"c++",
                                         "-shared",
@@ -178,15 +206,18 @@ FilePath buildPlugin(const PluginSettings& settings, const FilePath& folder)
 } // namespace
 
 // The app's own archives have bitcode only in the Release configuration. Comparing the
-// paths also finds a plugin that links with them in the others.
-auto tEacpArchives = test("EacpPlugin/linksWithNativeArchivesOfItsOwn") = []
+// paths also finds a plugin that links with them in the others. Windows is where it does,
+// and there they are native in all configurations.
+auto tEacpArchives = test("EacpPlugin/linksWithNativeArchives") = []
 {
     const auto archives = getPluginArchives();
     check(!archives.empty());
 
     for (const auto& archive: archives)
     {
+#ifndef _WIN32
         check(archive.str() != APP_EACP_ARCHIVE);
+#endif
         check(checkNativeMembers(archive) > 0);
     }
 };
@@ -209,6 +240,14 @@ auto tEacpPlugin = test("EacpPlugin/usesItsOwnCopyOfEacp") = []
     check(plugin.getGeneration() == 2);
     check(plugin.callText("getShared").text == "shared");
     check(Strings::join(Strings::split("d e", ' '), "-") == "d-e");
+
+    writePlugin(source, "Strings::missing()");
+    check(waitForState(plugin, ReloadablePlugin::State::BuildFailed));
+    check(contains(plugin.getError(), "error: no member named 'missing'"));
+    check(plugin.getGeneration() == 2);
+    check(plugin.callText("getMessage").text == "a+b+c");
+    writePlugin(source, "Strings::join(Strings::split(\"a b\", ' '), \"+\")");
+    check(waitForMessage(plugin, "a+b"));
 
     const auto folder = TemporaryFile {};
     Files::createDirectories(folder.path());

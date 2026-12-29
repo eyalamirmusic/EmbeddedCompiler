@@ -193,7 +193,9 @@ bool reportUnsupportedJobs(const clang::driver::JobList& jobs,
         if (isCc1Job(job) || Platform::findBuiltInTool(job) != nullptr)
             continue;
 
-        const auto linksHere = isLinkJob(job) && job.getExecutable() == executable;
+        const auto linksHere =
+            isLinkJob(job)
+            && Platform::isBuiltInLinker(job.getExecutable(), executable);
         const auto& target = job.getCreator().getToolChain().getTriple();
 
         if (linksHere && Platform::canLinkFor(target))

@@ -47,10 +47,16 @@ bool sendText(Function function, void* context, TextReceiver receive) noexcept
 }
 } // namespace EmbeddedCompiler::PluginInterface
 
+#ifdef _WIN32
+#define EMBEDDED_COMPILER_PLUGIN_EXPORT __declspec(dllexport)
+#else
+#define EMBEDDED_COMPILER_PLUGIN_EXPORT __attribute__((visibility("default")))
+#endif
+
 // Exports a function without parameters that returns a std::string. Use it at global
 // scope, after the function, whose name must be a plain one without a namespace.
 #define EMBEDDED_COMPILER_PLUGIN_TEXT(function)                                     \
-    extern "C" __attribute__((visibility("default"))) bool                          \
+    extern "C" EMBEDDED_COMPILER_PLUGIN_EXPORT bool                                 \
         embeddedCompilerText_##function(                                            \
             void* context, EmbeddedCompiler::PluginInterface::TextReceiver receive) \
     {                                                                               \

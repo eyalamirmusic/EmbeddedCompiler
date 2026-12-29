@@ -78,6 +78,11 @@ bool reportMissingFiles(const clang::driver::Compilation& compilation,
     return true;
 }
 
+bool isBuiltInLinker(llvm::StringRef linker, llvm::StringRef executable)
+{
+    return linker == executable;
+}
+
 bool canLinkFor(const llvm::Triple& target)
 {
     return target.isMacOSX() && target.isOSBinFormatMachO();

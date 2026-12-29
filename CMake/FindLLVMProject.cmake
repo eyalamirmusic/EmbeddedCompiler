@@ -25,8 +25,8 @@ function(embedded_compiler_add_llvm)
     set(LLVM_ENABLE_PROJECTS clang lld)
     set(LLVM_TARGETS_TO_BUILD Native)
 
-    foreach (feature BINDINGS CURL FFI HTTPLIB ICONV ICU LIBEDIT LIBPFM LIBXML2
-            OCAMLDOC PLUGINS WARNINGS Z3_SOLVER ZLIB ZSTD)
+    foreach (feature BINDINGS CURL DIA_SDK FFI HTTPLIB ICONV ICU LIBEDIT LIBPFM
+            LIBXML2 OCAMLDOC PLUGINS WARNINGS Z3_SOLVER ZLIB ZSTD)
         set(LLVM_ENABLE_${feature} OFF)
     endforeach ()
 
@@ -81,6 +81,10 @@ function(embedded_compiler_add_llvm)
     # Some LLVM headers change with NDEBUG, so users must match LLVM's own build.
     target_compile_definitions(embedded-llvm INTERFACE NDEBUG)
 
+    # LLVM's option tables need MSVC's standard preprocessor.
+    target_compile_options(embedded-llvm INTERFACE
+            $<$<CXX_COMPILER_ID:MSVC>:/Zc:preprocessor>)
+
     target_link_libraries(embedded-llvm INTERFACE
             clangFrontendTool
             clangCodeGen
@@ -91,6 +95,7 @@ function(embedded_compiler_add_llvm)
             clangBasic
             $<$<PLATFORM_ID:Linux>:lldELF>
             $<$<PLATFORM_ID:Darwin>:lldMachO>
+            $<$<PLATFORM_ID:Windows>:lldCOFF>
             lldCommon
             LLVM${arch}CodeGen
             LLVM${arch}AsmParser
