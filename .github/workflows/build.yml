@@ -30,16 +30,19 @@ jobs:
       run:
         shell: bash
 
-    # CCACHE_DEPEND saves running the preprocessor for every miss, and
-    # CCACHE_COMPILERCHECK keeps the cache valid when a new runner image has the
-    # same compiler with another date.
+    # CCACHE_COMPILERCHECK keeps the cache valid when a new runner image has the same
+    # compiler with another date.
+    #
+    # CCACHE_DEPEND must stay off. ccache cannot find a file by its headers alone if
+    # one of them mentions __TIME__ or, from ccache 4.14, #embed, even in a comment.
+    # Several of clang's do, which concerns 300 to 600 files. Without depend mode
+    # ccache finds those by their preprocessed source; with it they always miss.
     #
     # The EACP variables are here and not on the test step because the build runs
     # the test executables too, to list their tests.
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
-      CCACHE_DEPEND: '1'
       CCACHE_COMPILERCHECK: content
       EACP_HEADLESS: '1'
       EACP_VK_SOFTWARE: '1'
@@ -200,7 +203,6 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
-      CCACHE_DEPEND: '1'
       CCACHE_COMPILERCHECK: '%compiler% --version'
 
     steps:
@@ -297,7 +299,6 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
-      CCACHE_DEPEND: '1'
       CCACHE_COMPILERCHECK: content
       EACP_D3D12_WARP: '1'
 
