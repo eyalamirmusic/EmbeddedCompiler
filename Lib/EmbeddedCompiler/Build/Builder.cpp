@@ -17,15 +17,20 @@ namespace
 {
 constexpr auto sourceName = "main.cpp";
 
-#ifdef __APPLE__
+#if defined(__APPLE__)
 constexpr auto sharedLibraryName = "main.dylib";
+constexpr auto executableName = "main";
+#elif defined(_WIN32)
+constexpr auto sharedLibraryName = "main.dll";
+constexpr auto executableName = "main.exe";
 #else
 constexpr auto sharedLibraryName = "main.so";
+constexpr auto executableName = "main";
 #endif
 
 std::string getFileName(BuildOutput output)
 {
-    return output == BuildOutput::sharedLibrary ? sharedLibraryName : "main";
+    return output == BuildOutput::sharedLibrary ? sharedLibraryName : executableName;
 }
 
 Processes::ProcessOptions makeCommand(const BuildSettings& settings,
@@ -52,11 +57,21 @@ Processes::ProcessOptions makeCommand(const BuildSettings& settings,
     return options;
 }
 
+bool wasEndedByACrash(int exitCode)
+{
+#ifdef _WIN32
+    // The exception's code, such as 0xC0000005. All of them have the highest bit set.
+    return exitCode < 0;
+#else
+    constexpr auto endedBySignal = 128;
+    return exitCode > endedBySignal;
+#endif
+}
+
 BuildStatus getStatus(const Processes::ProcessResult& process)
 {
     constexpr auto internalCompilerError = 70;
     constexpr auto executableNotRun = 127;
-    constexpr auto endedBySignal = 128;
 
     if (!process.launched || process.exitCode == executableNotRun)
         return BuildStatus::couldNotStart;
@@ -65,7 +80,7 @@ BuildStatus getStatus(const Processes::ProcessResult& process)
         return BuildStatus::succeeded;
 
     if (process.exitCode == internalCompilerError
-        || process.exitCode > endedBySignal)
+        || wasEndedByACrash(process.exitCode))
         return BuildStatus::crashed;
 
     return BuildStatus::failed;

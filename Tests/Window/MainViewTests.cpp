@@ -2,6 +2,7 @@
 #include "MenuKeys.h"
 
 #include <EmbeddedCompiler/Window/MainWindow.h>
+#include <EndlessSource/EndlessSource.h>
 
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Plugins/DynamicLibrary.h>
@@ -9,10 +10,6 @@
 #include <eacp/Core/Threads/EventLoop.h>
 
 #include <NanoTest/NanoTest.h>
-
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <filesystem>
 
@@ -26,10 +23,18 @@ namespace
 {
 constexpr auto enoughForAnyBuild = Time::MS {60'000};
 
-#ifdef __APPLE__
+#if defined(__APPLE__)
 constexpr auto librarySucceeded = "Succeeded: main.dylib";
+constexpr auto executableSucceeded = "Succeeded: main";
+constexpr auto sampleOutput = "The answer is 42\n";
+#elif defined(_WIN32)
+constexpr auto librarySucceeded = "Succeeded: main.dll";
+constexpr auto executableSucceeded = "Succeeded: main.exe";
+constexpr auto sampleOutput = "The answer is 42\r\n";
 #else
 constexpr auto librarySucceeded = "Succeeded: main.so";
+constexpr auto executableSucceeded = "Succeeded: main";
+constexpr auto sampleOutput = "The answer is 42\n";
 #endif
 
 // macOS focus is the NSWindow's first responder, and these tests have no window.
@@ -43,48 +48,28 @@ const auto needsNoDisplayOrHardwareGPU = []
 {
     Apps::setHeadless(true);
     setEnv("EACP_VK_SOFTWARE", "1");
+    setEnv("EACP_D3D12_WARP", "1");
     return true;
 }();
 
 struct Folders
 {
-    Folders()
-    {
-        Files::createDirectories(builds);
-        check(::mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
-    }
+    Folders() { Files::createDirectories(builds); }
 
     BuildSettings settings() const
     {
         auto result = BuildSettings {};
         result.compiler = EMBEDDED_COMPILER_APP;
+        result.arguments = endless.arguments();
         result.temporaryDirectory = builds;
         return result;
     }
 
     bool hasNoBuilds() const { return std::filesystem::is_empty(builds.str()); }
 
-    // Its compilation says "started" and then waits for the pipe forever.
-    std::string endlessSource() const
-    {
-        return "#warning started\n#include \"" + pipe.str() + "\"\n";
-    }
-
-    // Lets the compiler go on when it is still there.
-    bool isEndlessSourceBeingCompiled() const
-    {
-        const auto writer = ::open(pipe.c_str(), O_WRONLY | O_NONBLOCK);
-
-        if (writer < 0)
-            return false;
-
-        ::close(writer);
-        return true;
-    }
-
     TemporaryFile root;
     FilePath builds = root.path() / "builds";
-    FilePath pipe = root.path() / "pipe.h";
+    EndlessSource endless {root.path()};
 };
 
 std::string getStatus(const MainView& view)
@@ -123,7 +108,7 @@ bool hasStarted(const MainView& view)
 
 bool startEndless(MainView& view, const Folders& folders)
 {
-    view.source.setText(folders.endlessSource());
+    view.source.setText(folders.endless.text());
     view.build();
 
     return Threads::runEventLoopUntil([&] { return hasStarted(view); },
@@ -148,7 +133,7 @@ struct ClosedWhileBuilding
             }
         };
 
-        content.view.source.setText(folders->endlessSource());
+        content.view.source.setText(folders->endless.text());
         content.view.build();
     }
 
@@ -170,7 +155,7 @@ void checkClosingEndsTheBuild(const CloseWindow& close)
         Apps::run<ClosedWhileBuilding>(&std::as_const(folders), close);
 
     check(exitCode == 0);
-    check(!folders.isEndlessSourceBeingCompiled());
+    check(!folders.endless.isBeingCompiled());
     check(folders.hasNoBuilds());
 }
 } // namespace
@@ -208,11 +193,11 @@ auto tExecutable = test("Window/buttonBuildsTheSampleAsAnExecutable") = []
     view.toolbar.root.build.button.onClick();
     check(waitForTheEnd(view));
 
-    check(getStatus(view) == "Succeeded: main");
+    check(getStatus(view) == executableSucceeded);
 
     const auto program = Processes::run(getBuiltFile(view).str());
     check(program.exitCode == 0);
-    check(program.output == "The answer is 42\n");
+    check(program.output == sampleOutput);
 };
 
 auto tFailure = test("Window/logShowsOnlyTheLatestBuild") = []
@@ -284,7 +269,7 @@ auto tCancel = test("Window/cancelEndsTheBuild") = []
     check(waitForTheEnd(view));
 
     check(getStatus(view) == "Cancelled");
-    check(!folders.isEndlessSourceBeingCompiled());
+    check(!folders.endless.isBeingCompiled());
 };
 
 auto tMissing = test("Window/missingCompilerIsNamed") = []

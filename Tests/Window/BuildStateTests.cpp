@@ -62,6 +62,9 @@ auto tProblems = test("BuildState/problemsAreWorded") = []
           == "Failed: the compiler wrote no file");
     check(finish({.status = BuildStatus::crashed, .exitCode = 139}).status
           == "The compiler crashed (exit code 139)");
+    check(
+        finish({.status = BuildStatus::crashed, .exitCode = (int) 0xC0000005}).status
+        == "The compiler crashed (exit code 0xC0000005)");
     check(finish({.status = BuildStatus::timedOut}).status
           == "Timed out after 1.5 s");
     check(finish({.status = BuildStatus::couldNotStart}).status

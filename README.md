@@ -43,7 +43,8 @@ Edit the C++ source, press Build (or Ctrl+B or Ctrl+Enter, with Command in place
 Ctrl on macOS) and read the compiler's output below it. The result is a shared
 library, or a program when Executable is ticked. The last line of the log shows its
 path; the file is deleted by the next build that succeeds and when the window closes,
-so copy it to keep it.
+so copy it to keep it. On Windows, a file that is still loaded or running then stays in
+the temporary folder.
 
 ### Plugins that reload while the app runs
 
@@ -191,8 +192,9 @@ On macOS:
 
 On Windows:
 
-- `c++`, `cc`, `ld` and plugins that reload are tested. Building in EmbeddedCompiler's own
-  window is not.
+- `c++`, `cc`, `ld`, plugins that reload and building in EmbeddedCompiler's own window are
+  tested, the window without showing it on a display.
+- A DLL exports only functions marked `__declspec(dllexport)`, as in the window's sample.
 - EmbeddedCompiler is a windowed program, so a command typed in cmd or PowerShell may
   show no output.
 - What it builds needs Microsoft's Visual C++ runtime DLLs.

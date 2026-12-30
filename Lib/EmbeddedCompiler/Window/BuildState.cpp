@@ -12,6 +12,16 @@ std::string getFailureText(int exitCode)
     return eacp::Strings::format("Failed (exit code {})", exitCode);
 }
 
+std::string getCrashText(int exitCode)
+{
+    // Windows' exception codes are known by their hexadecimal form.
+    const auto code = exitCode < 0
+                          ? eacp::Strings::format("0x{:08X}", (unsigned) exitCode)
+                          : std::to_string(exitCode);
+
+    return eacp::Strings::format("The compiler crashed (exit code {})", code);
+}
+
 std::string getTimeoutText(eacp::Time::MS timeout)
 {
     return eacp::Strings::format("Timed out after {:g} s",
@@ -42,8 +52,7 @@ BuildState getFinishedState(const BuildResult& result, const BuildSettings& sett
                     .tone = StatusTone::bad};
 
         case BuildStatus::crashed:
-            return {.status = eacp::Strings::format(
-                        "The compiler crashed (exit code {})", result.exitCode),
+            return {.status = getCrashText(result.exitCode),
                     .tone = StatusTone::bad};
 
         case BuildStatus::cancelled:

@@ -8,10 +8,17 @@ namespace
 {
 constexpr auto sourceShare = 0.68f;
 
+// A DLL exports only what asks for it.
+#ifdef _WIN32
+#define SAMPLE_EXPORT "__declspec(dllexport) "
+#else
+#define SAMPLE_EXPORT ""
+#endif
+
 constexpr auto sample = R"(#include <iostream>
 #include <string>
 
-extern "C" int answer()
+extern "C" )" SAMPLE_EXPORT R"(int answer()
 {
     return 42;
 }

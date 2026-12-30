@@ -66,6 +66,7 @@ Lib/EmbeddedCompiler/
 Tests/<Module>/              tests of a module
 Tests/App/                   tests that run the executable
 Tests/Container/             the container check
+Tests/EndlessSource/         a source whose compilation never ends, for tests that stop one
 CMake/AppData.cmake          names the folder of what ships with the app, and signs the
                              macOS bundle; what is staged there must come before that
 CMake/FindLLVMProject.cmake  LLVM's version and options

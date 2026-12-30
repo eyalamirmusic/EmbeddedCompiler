@@ -1,14 +1,11 @@
 #include <EmbeddedCompiler/Build/Builder.h>
+#include <EndlessSource/EndlessSource.h>
 
 #include <eacp/Core/Plugins/DynamicLibrary.h>
 #include <eacp/Core/Process/Process.h>
 #include <eacp/Core/Threads/EventLoop.h>
 
 #include <NanoTest/NanoTest.h>
-
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <filesystem>
 
@@ -22,7 +19,13 @@ constexpr auto enoughForAnyBuild = Time::MS {60'000};
 constexpr auto enoughForStrayCallbacks = Time::MS {300};
 constexpr auto promptly = 5'000.0;
 
+#ifdef _WIN32
+const auto answerSource =
+    std::string {"extern \"C\" __declspec(dllexport) int answer() { return 42; }\n"};
+#else
 const auto answerSource = std::string {"extern \"C\" int answer() { return 42; }\n"};
+#endif
+
 const auto brokenSource = std::string {"int first;\nint second = missing;\n"};
 
 bool contains(const std::string& text, const std::string& part)
@@ -38,36 +41,6 @@ struct Folders
 
     TemporaryFile root;
     FilePath builds = root.path() / "builds";
-};
-
-// Source text whose compilation says "started" and then waits forever, by reading a
-// pipe that nothing writes to.
-struct EndlessSource
-{
-    explicit EndlessSource(const Folders& folders)
-        : pipe(folders.root.path() / "pipe.h")
-    {
-        check(::mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
-    }
-
-    std::string text() const
-    {
-        return "#warning started\n#include \"" + pipe.str() + "\"\n";
-    }
-
-    // Lets the compiler go on when it is still there.
-    bool isBeingCompiled() const
-    {
-        const auto writer = ::open(pipe.c_str(), O_WRONLY | O_NONBLOCK);
-
-        if (writer < 0)
-            return false;
-
-        ::close(writer);
-        return true;
-    }
-
-    FilePath pipe;
 };
 
 struct Recorder
@@ -104,9 +77,15 @@ struct Recorder
         return results.back();
     }
 
+    void buildEndless(const EndlessSource& source)
+    {
+        builder->settings.arguments = source.arguments();
+        builder->build(source.text());
+    }
+
     bool startEndless(const EndlessSource& source)
     {
-        builder->build(source.text());
+        buildEndless(source);
 
         return Threads::runEventLoopUntil(
             [&] { return contains(output, "started"); }, enoughForAnyBuild);
@@ -125,6 +104,16 @@ int callAnswer(const FilePath& path)
 
     return answer == nullptr ? 0 : answer();
 }
+
+// A signal's number above 128, or an exception's code on Windows.
+bool isFromACrash(int exitCode)
+{
+#ifdef _WIN32
+    return exitCode < 0;
+#else
+    return exitCode > 128;
+#endif
+}
 } // namespace
 
 auto tLibrary = test("Build/goodSourceGivesALoadableLibrary") = []
@@ -142,8 +131,10 @@ auto tLibrary = test("Build/goodSourceGivesALoadableLibrary") = []
     check(result.status == BuildStatus::succeeded);
     check(result.exitCode == 0);
     check(callAnswer(result.file) == 42);
-#ifdef __APPLE__
+#if defined(__APPLE__)
     check(result.file.str().ends_with("/main.dylib"));
+#elif defined(_WIN32)
+    check(result.file.str().ends_with("/main.dll"));
 #else
     check(result.file.str().ends_with("/main.so"));
 #endif
@@ -161,6 +152,11 @@ auto tExecutable = test("Build/executableUsesTheExtraArguments") = []
     const auto result = recorder.build("int main() { return EXIT_CODE; }\n");
 
     check(result.status == BuildStatus::succeeded);
+#ifdef _WIN32
+    check(result.file.str().ends_with("/main.exe"));
+#else
+    check(result.file.str().ends_with("/main"));
+#endif
     check(Processes::run(result.file.str()).exitCode == 7);
 };
 
@@ -192,10 +188,26 @@ auto tNoFile = test("Build/succeedingWithoutAFileIsAFailure") = []
     check(folders.hasNoBuilds());
 };
 
+// The tests below rely on it to notice a compiler that was left running.
+auto tEndless = test("Build/endlessSourceKnowsWhenItIsBeingCompiled") = []
+{
+    auto folders = Folders {};
+    auto source = EndlessSource {folders.root.path()};
+    auto recorder = Recorder {folders};
+    check(!source.isBeingCompiled());
+
+    recorder.buildEndless(source);
+    check(Threads::runEventLoopUntil([&] { return source.isBeingCompiled(); },
+                                     enoughForAnyBuild));
+
+    recorder.builder.reset();
+    check(!source.isBeingCompiled());
+};
+
 auto tCancel = test("Build/cancelEndsALongCompileAndLeavesNoFiles") = []
 {
     auto folders = Folders {};
-    auto source = EndlessSource {folders};
+    auto source = EndlessSource {folders.root.path()};
     auto recorder = Recorder {folders};
 
     check(recorder.startEndless(source));
@@ -219,13 +231,14 @@ auto tCancel = test("Build/cancelEndsALongCompileAndLeavesNoFiles") = []
 auto tTimeout = test("Build/timeoutEndsALongCompileAndLeavesNoFiles") = []
 {
     auto folders = Folders {};
-    auto source = EndlessSource {folders};
+    auto source = EndlessSource {folders.root.path()};
     auto recorder = Recorder {folders};
     recorder.builder->settings.timeout = Time::MS {1'000};
 
-    const auto result = recorder.build(source.text());
+    recorder.buildEndless(source);
+    check(recorder.waitForResults(1));
 
-    check(result.status == BuildStatus::timedOut);
+    check(recorder.results[0].status == BuildStatus::timedOut);
     check(!source.isBeingCompiled());
     check(folders.hasNoBuilds());
 };
@@ -233,7 +246,7 @@ auto tTimeout = test("Build/timeoutEndsALongCompileAndLeavesNoFiles") = []
 auto tOldTimeout = test("Build/timeoutOfAReplacedBuildSparesTheNext") = []
 {
     auto folders = Folders {};
-    auto source = EndlessSource {folders};
+    auto source = EndlessSource {folders.root.path()};
     auto recorder = Recorder {folders};
 
     recorder.builder->settings.timeout = Time::MS {1'000};
@@ -254,7 +267,7 @@ auto tCrash = test("Build/compilerCrashIsReportedAsOne") = []
     const auto crash = recorder.build("#pragma clang __debug crash\n");
 
     check(crash.status == BuildStatus::crashed);
-    check(crash.exitCode > 128);
+    check(isFromACrash(crash.exitCode));
     check(folders.hasNoBuilds());
 
     const auto internalError =
@@ -263,6 +276,28 @@ auto tCrash = test("Build/compilerCrashIsReportedAsOne") = []
     check(internalError.status == BuildStatus::crashed);
     check(internalError.exitCode == 70);
     check(folders.hasNoBuilds());
+};
+
+// clang ends in an orderly way after its own crashes, unlike this one.
+auto tKilled = test("Build/compilerEndedByABadAccessIsACrash") = []
+{
+    auto folders = Folders {};
+    auto crashing = Recorder {folders};
+    crashing.builder->settings.output = BuildOutput::executable;
+    const auto program =
+        crashing.build("int* volatile nowhere = nullptr;\n"
+                       "int main() { *(volatile int*) nowhere = 1; }\n");
+    check(program.status == BuildStatus::succeeded);
+
+    auto recorder = Recorder {folders};
+    recorder.builder->settings.compiler = program.file;
+    const auto result = recorder.build(answerSource);
+
+    check(result.status == BuildStatus::crashed);
+    check(isFromACrash(result.exitCode));
+#ifdef _WIN32
+    check((unsigned) result.exitCode == 0xC0000005);
+#endif
 };
 
 auto tMissing = test("Build/missingCompilerCouldNotStart") = []
@@ -296,7 +331,7 @@ auto tUnwritable = test("Build/unusableTemporaryDirectoryCouldNotStart") = []
 auto tReplace = test("Build/newBuildReplacesARunningOne") = []
 {
     auto folders = Folders {};
-    auto source = EndlessSource {folders};
+    auto source = EndlessSource {folders.root.path()};
     auto recorder = Recorder {folders};
     check(recorder.startEndless(source));
 
@@ -331,10 +366,27 @@ auto tLatest = test("Build/latestBuiltFileLastsUntilTheNextSuccess") = []
     check(folders.hasNoBuilds());
 };
 
+auto tInUse = test("Build/succeedsWhileTheLatestLibraryIsLoaded") = []
+{
+    auto folders = Folders {};
+    auto recorder = Recorder {folders};
+
+    const auto first = recorder.build(answerSource).file;
+    const auto loaded = Plugins::DynamicLibrary {first};
+    check(loaded.isOpen());
+
+    const auto second = recorder.build(answerSource);
+
+    check(second.status == BuildStatus::succeeded);
+    check(second.file != first);
+    check(callAnswer(second.file) == 42);
+    check(recorder.output.empty());
+};
+
 auto tDestroy = test("Build/destroyingEndsTheBuildSilently") = []
 {
     auto folders = Folders {};
-    auto source = EndlessSource {folders};
+    auto source = EndlessSource {folders.root.path()};
     auto recorder = Recorder {folders};
     check(recorder.startEndless(source));
 
@@ -351,12 +403,12 @@ auto tDestroy = test("Build/destroyingEndsTheBuildSilently") = []
 auto tDestroyInOutput = test("Build/outputCallbackMayDestroyTheBuilder") = []
 {
     auto folders = Folders {};
-    auto source = EndlessSource {folders};
+    auto source = EndlessSource {folders.root.path()};
     auto recorder = Recorder {folders};
     recorder.builder->onOutput = [&recorder](std::string_view)
     { recorder.builder.reset(); };
 
-    recorder.builder->build(source.text());
+    recorder.buildEndless(source);
     check(Threads::runEventLoopUntil([&] { return !recorder.builder.has_value(); },
                                      enoughForAnyBuild));
 

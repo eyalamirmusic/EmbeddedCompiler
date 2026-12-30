@@ -18,6 +18,7 @@ endif ()
 
 add_subdirectory(CommandLine)
 add_subdirectory(App)
+add_subdirectory(EndlessSource)
 add_subdirectory(Build)
 add_subdirectory(Window)
 add_subdirectory(HotReload)

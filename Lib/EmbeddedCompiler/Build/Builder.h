@@ -48,7 +48,8 @@ struct BuildResult
 {
     BuildStatus status = BuildStatus::failed;
 
-    // The compiler's own. Only for succeeded, failed and crashed.
+    // The compiler's own. Only for succeeded, failed and crashed. After a crash on
+    // Windows it is the exception's code, which is negative as an int.
     int exitCode = -1;
 
     // The built file. Only for succeeded.
@@ -84,7 +85,8 @@ public:
     std::function<void(std::string_view lines)> onOutput = [](std::string_view) {};
 
     // The built file lasts until the next build that succeeds, or until the Builder
-    // is destroyed.
+    // is destroyed. Windows keeps one that is still loaded or running, and nothing
+    // removes it later.
     std::function<void(const BuildResult& result)> onFinished =
         [](const BuildResult&) {};
 
