@@ -17,7 +17,7 @@ enum class Command
     redo
 };
 
-// Command on macOS, Control elsewhere.
+// Command on macOS, Control elsewhere. On the web, which has users of both, either.
 bool hasShortcutModifier(const eacp::Graphics::ModifierKeys& modifiers);
 
 Command getCommand(const eacp::Graphics::KeyEvent& event);

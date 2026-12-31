@@ -1,5 +1,6 @@
 # Places the third-party licence texts of ThirdParty, and this project's own, in the
-# folder licenses of the target's data folder, so that a copied app has them.
+# folder licenses of the target's data folder, so that a copied app has them. For the web,
+# whose modules share little, the folders of ThirdParty to take follow the target.
 function(embedded_compiler_stage_licenses target)
     set(texts "${EmbeddedCompiler_SOURCE_DIR}/ThirdParty")
     set(own "${EmbeddedCompiler_SOURCE_DIR}/LICENSE")
@@ -10,18 +11,26 @@ function(embedded_compiler_stage_licenses target)
     file(GLOB_RECURSE files CONFIGURE_DEPENDS "${texts}/*")
 
     # Only the sysroot has files of glibc and Linux.
-    set(remove_sysroot_texts "")
+    set(unused "")
 
-    if (NOT LINUX)
-        set(remove_sysroot_texts
-                COMMAND "${CMAKE_COMMAND}" -E rm -rf "${staged}/glibc" "${staged}/linux")
+    if (EMSCRIPTEN)
+        file(GLOB unused RELATIVE "${texts}" "${texts}/*")
+        list(REMOVE_ITEM unused README.md ${ARGN})
+    else ()
+        set(unused DejaVu emdawnwebgpu emscripten FreeType HarfBuzz wasi-libc)
+
+        if (NOT LINUX)
+            list(APPEND unused glibc linux)
+        endif ()
     endif ()
+
+    list(TRANSFORM unused PREPEND "${staged}/")
 
     add_custom_command(
             OUTPUT "${stamp}"
             COMMAND "${CMAKE_COMMAND}" -E rm -rf "${staged}"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${texts}" "${staged}"
-            ${remove_sysroot_texts}
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf ${unused}
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${staged}/EmbeddedCompiler"
             COMMAND "${CMAKE_COMMAND}" -E copy "${own}" "${staged}/EmbeddedCompiler"
             COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"

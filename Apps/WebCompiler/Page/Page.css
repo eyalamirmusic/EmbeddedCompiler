@@ -1,0 +1,38 @@
+:root {
+    color-scheme: light dark;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-width: 60rem;
+    margin: 1rem auto;
+    padding: 0 1rem;
+    font-family: system-ui, sans-serif;
+}
+
+textarea,
+pre {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 0.5rem;
+    border: 1px solid GrayText;
+    font: 0.85rem/1.4 ui-monospace, monospace;
+}
+
+pre {
+    height: 16rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.stderr {
+    color: light-dark(#b00020, #ff8a80);
+}
+
+.note {
+    color: GrayText;
+}

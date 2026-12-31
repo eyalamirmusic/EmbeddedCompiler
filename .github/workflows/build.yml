@@ -398,3 +398,209 @@ jobs:
       - name: Test
         timeout-minutes: 25
         run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
+
+  # Works like the Linux job, whose comments also explain the steps here.
+  web:
+    name: Web Emscripten
+
+    # x64, because the ARM64 images have no Chrome.
+    runs-on: ubuntu-26.04
+
+    # The steps' own limits add up to less than this.
+    timeout-minutes: 300
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      EMSCRIPTEN_VERSION: 7.0.0
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The runner has CMake, Ninja, Chrome and the C++ compiler for LLVM's TableGen
+      # tools, which run during the build. node is the one that Emscripten comes with.
+      #
+      # ccache sees two compilers, that one and em++. em++ is a script that emsdk writes
+      # afresh in every run, so the cache is checked against the versions of both.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+          git clone --depth 1 --branch "$EMSCRIPTEN_VERSION" \
+            https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
+          "$HOME/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
+
+          emscripten="$HOME/emsdk/upstream/emscripten"
+          node="$(ls "$HOME"/emsdk/node/*/bin/node)"
+          host="$(c++ --version | head -n 1)"
+          {
+            echo "EMSCRIPTEN=$emscripten"
+            echo "NODE=$node"
+            echo "CCACHE_COMPILERCHECK=string:emscripten $EMSCRIPTEN_VERSION, $host"
+          } >> "$GITHUB_ENV"
+
+      - name: Show the machine and its tools
+        run: |
+          nproc
+          free -h
+          df -h .
+          c++ --version
+          "$EMSCRIPTEN/em++" --version
+          "$NODE" --version
+          cmake --version
+          ninja --version
+          ccache --version
+          google-chrome --version
+
+      - name: Restore the downloads
+        id: downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/_deps/llvmproject-subbuild/llvmproject-populate-prefix/src/llvm-project-*.tar.xz
+            build/_deps/wasisysroot-subbuild/wasisysroot-populate-prefix/src/wasi-sysroot-*.tar.gz
+            build/_deps/wasibuiltins-subbuild/wasibuiltins-populate-prefix/src/libclang_rt-*.tar.gz
+          key: downloads-web-${{ hashFiles('CMake/FindLLVMProject.cmake', 'CMake/WebSysroot.cmake') }}
+
+      # The libraries that eacp takes from Emscripten's ports, which em++ downloads and
+      # builds when they are first used. Emscripten's version decides theirs.
+      - name: Restore the Emscripten ports
+        id: ports
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/emsdk/upstream/emscripten/cache/ports
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libemdawnwebgpu-*
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libfreetype*
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libharfbuzz*
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libz.a
+          key: emscripten-ports-${{ env.EMSCRIPTEN_VERSION }}
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-ubuntu-26.04-x64-emscripten-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-ubuntu-26.04-x64-emscripten-
+
+      # Without a browser CMake leaves out the tests of the pages, so this names it, and
+      # ends here if there is none. The assignment is what fails then.
+      - name: Configure
+        timeout-minutes: 20
+        run: |
+          chrome="$(command -v google-chrome)"
+
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$EMSCRIPTEN/cmake/Modules/Platform/Emscripten.cmake" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$NODE" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link \
+            -DEMBEDDED_COMPILER_CHROME="$chrome"
+
+      - name: Save the downloads
+        if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/_deps/llvmproject-subbuild/llvmproject-populate-prefix/src/llvm-project-*.tar.xz
+            build/_deps/wasisysroot-subbuild/wasisysroot-populate-prefix/src/wasi-sysroot-*.tar.gz
+            build/_deps/wasibuiltins-subbuild/wasibuiltins-populate-prefix/src/libclang_rt-*.tar.gz
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # This includes the folder that is published.
+      - name: Build
+        id: build
+        timeout-minutes: 210
+        run: |
+          ccache --zero-stats
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+          cmake --build build
+
+      - name: Save the Emscripten ports
+        if: steps.ports.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/emsdk/upstream/emscripten/cache/ports
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libemdawnwebgpu-*
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libfreetype*
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libharfbuzz*
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libz.a
+          key: ${{ steps.ports.outputs.cache-primary-key }}
+
+      - name: Check the compiler cache
+        id: ccache
+        if: always() && steps.build.outcome != 'skipped'
+        env:
+          FINISHED: ${{ steps.build.outcome == 'success' }}
+          STARTED: ${{ steps.build.outputs.started }}
+        run: |
+          ccache --show-stats
+          df -h .
+          misses="$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')"
+
+          if [[ "$FINISHED" == true ]]; then
+            ccache --evict-older-than "$(($(date +%s) - STARTED + 60))s"
+          fi
+
+          if ((misses >= 100)); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save the compiler cache
+        if: always() && steps.ccache.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-ubuntu-26.04-x64-emscripten-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # The window's test fails if Chrome gives the page no WebGPU. The runner has no
+      # GPU, so the test asks for Chrome's software renderer.
+      - name: Test
+        timeout-minutes: 25
+        run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 300
+
+      - name: Upload the page
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        timeout-minutes: 10
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: build/WebSite
+
+  # Publishes the page that the web job has just tested, from pushes to main only.
+  #
+  # always() is for the case that a newer push cancels this run: GitHub then lets the
+  # jobs finish whose condition is still true, so a deployment is not cut off. The newer
+  # run starts after it.
+  deploy-web:
+    name: Publish the web page
+    needs: web
+    if: >-
+      always() && needs.web.result == 'success'
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    permissions:
+      pages: write
+      id-token: write
+
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

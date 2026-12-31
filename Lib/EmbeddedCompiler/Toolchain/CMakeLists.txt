@@ -23,6 +23,8 @@ elseif (APPLE)
     target_link_libraries(embedded-compiler-toolchain PRIVATE embedded-dsymutil)
 elseif (WIN32)
     target_sources(embedded-compiler-toolchain PRIVATE Platform-Windows.cpp)
+elseif (EMSCRIPTEN)
+    target_sources(embedded-compiler-toolchain PRIVATE Platform-Web.cpp)
 else ()
     message(FATAL_ERROR "EmbeddedCompiler does not support ${CMAKE_SYSTEM_NAME}.")
 endif ()
@@ -31,4 +33,7 @@ endif ()
 target_compile_options(embedded-compiler-toolchain PRIVATE
         $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/GR-,-fno-rtti>)
 
-set_default_target_setting(embedded-compiler-toolchain)
+# Comes from eacp, which the web build does without.
+if (NOT EMSCRIPTEN)
+    set_default_target_setting(embedded-compiler-toolchain)
+endif ()

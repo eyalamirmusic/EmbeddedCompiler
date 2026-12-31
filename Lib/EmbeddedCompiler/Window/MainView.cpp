@@ -55,18 +55,18 @@ MainView::MainView(const BuildSettings& settings)
     log.setTheme(getLogTheme());
 
     toolbar.root.executable.setChecked(settings.output == BuildOutput::executable);
+    toolbar.root.executable.setVisible(!canRunPrograms());
     toolbar.root.build.button.onClick = [this] { build(); };
     toolbar.root.cancel.button.onClick = [this] { cancel(); };
 
-    builder.onOutput = [this](std::string_view lines)
-    {
-        const auto shown = logLimiter.add(lines);
-
-        if (!shown.empty())
-            log.append(shown);
-    };
-
+    builder.onDownload = [this](const DownloadProgress& progress)
+    { toolbar.root.show(getDownloadingState(progress)); };
+    builder.onOutput = [this](std::string_view lines) { showOutput(lines); };
     builder.onFinished = [this](const BuildResult& result) { finish(result); };
+
+    program.onOutput = [this](std::string_view text) { showOutput(text); };
+    program.onFinished = [this](const ProgramResult& result)
+    { finishProgram(result); };
 
     addChildren({toolbar, source, log});
     source.focus();
@@ -90,27 +90,58 @@ void MainView::build()
 void MainView::cancel()
 {
     builder.cancel();
+    program.stop();
 }
 
 bool MainView::isBuilding() const
 {
-    return builder.isRunning();
+    return builder.isRunning() || program.isRunning();
 }
 
 void MainView::finish(const BuildResult& result)
 {
+    const auto succeeded = result.status == BuildStatus::succeeded;
+
+    if (succeeded && canRunPrograms())
+    {
+        runProgram(result.file);
+        return;
+    }
+
     toolbar.root.show(getFinishedState(result, builder.settings));
 
-    if (result.status == BuildStatus::succeeded)
-        showBuiltFile(result.file);
+    if (succeeded)
+        showNote("Built " + result.file.str());
 }
 
-void MainView::showBuiltFile(const FilePath& file)
+void MainView::runProgram(const FilePath& file)
+{
+    program.run(file);
+    toolbar.root.show(getRunningState());
+}
+
+void MainView::finishProgram(const ProgramResult& result)
+{
+    const auto state = getEndedState(result);
+
+    toolbar.root.show(state);
+    showNote(Strings::format("[{}]", state.status));
+}
+
+void MainView::showOutput(std::string_view text)
+{
+    const auto shown = logLimiter.add(text);
+
+    if (!shown.empty())
+        log.append(shown);
+}
+
+void MainView::showNote(std::string_view text)
 {
     const auto output = log.text();
     const auto isInsideALine = !output.empty() && !output.ends_with('\n');
 
-    log.append(Strings::format("{}Built {}", isInsideALine ? "\n" : "", file.str()));
+    log.append(Strings::concat(isInsideALine ? "\n" : "", text));
 }
 
 void MainView::resized()

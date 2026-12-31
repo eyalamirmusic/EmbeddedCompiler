@@ -258,10 +258,84 @@ Except on Windows, the finished executable then compiles the runtime libraries i
 They are rebuilt when LLVM's version, the shipped C headers or their settings change, not
 when the executable does.
 
+### For the web
+
+With [Emscripten](https://emscripten.org) in place of a C++ compiler, the command line and
+the window are built as two WebAssembly modules. Build in the window compiles in the
+browser and then runs the program. The command line compiles and links for WebAssembly.
+What it makes are programs for [WASI](https://wasi.dev) (`wasm32-wasip1`, one thread), so
+to run one a page has to provide the functions of `wasi_snapshot_preview1`.
+
+```bash
+emcmake cmake -G Ninja -B build-web -DCMAKE_BUILD_TYPE=Release
+cmake --build build-web
+ctest --test-dir build-web --output-on-failure
+```
+
+In `build-web/Apps/WebCompiler` this makes `WebCompiler.js`, `WebCompiler.wasm`,
+`WebCompiler.sysroot`, which is one file with the C and C++ libraries and all headers, and
+the folder `licenses`. An instance of the compiler runs one job:
+
+```js
+const compiler = await createWebCompiler({sysroot, print, printErr});
+compiler.FS.writeFile('main.cpp', source);
+const exitCode = compiler.callMain(['c++', 'main.cpp', '-o', 'main.wasm']);
+const program = compiler.FS.readFile('main.wasm');
+```
+
+`sysroot` is an `ArrayBuffer` of `WebCompiler.sysroot`, and later instances can take the
+same one. `Tests/WebCompiler/WebCompilerTests.cjs` also runs the programs.
+
+- Exceptions work. They, and so the C++ library, use WebAssembly's standard instructions
+  for them (`exnref`), which older engines do not have. `-fno-exceptions` does not avoid
+  these instructions, because it changes only your own code.
+- The libraries carry debug information, which `-s` leaves out: `std::cout` takes 0.3 MB
+  instead of 3.
+- Programs get 8 MB of stack; `-Wl,-z,stack-size=<bytes>` changes that.
+- Threads are not supported.
+- Templates nested more than about 160 deep (in a worker of Chrome) can exhaust the
+  JavaScript engine's stack, which ends the job with a `RangeError`.
+
+The same folder has the window, and a plain page that also compiles and runs a program. To
+open them, start the server and visit http://localhost:8080/WebWindow.html or
+http://localhost:8080:
+
+```bash
+cmake --build build-web --target WebCompilerCompressed    # optional, takes minutes
+node Apps/WebCompiler/Serve.cjs build-web/Apps/WebCompiler
+```
+
+- With the compressed files the browser downloads 16 MB instead of 71. It keeps them, in
+  Cache Storage, until a build changes them.
+- Any other server has to send `.wasm` as `application/wasm`. The page needs no
+  cross-origin isolation (COOP and COEP headers), as it has no shared memory.
+- Each compilation and each program runs in a worker of its own, which Stop or Cancel ends.
+- `ctest` tests both pages if `google-chrome` or `chromium` is installed.
+
+The build also makes `build-web/WebSite`, the window alone as a folder for any web server,
+below any address. CI tests it, and after each push to `main` publishes it at
+https://eyalamirmusic.github.io/EmbeddedCompiler/. Its files are in a folder named after
+their hash, so that a page never mixes two builds. A page that was open during an update
+asks to be reloaded once it needs a file that is gone.
+
+The window needs WebGPU. Its shortcuts take Ctrl and Command alike. Click into the editor
+before you type.
+
+- The first build downloads the compiler, which does not count towards the time limit.
+- Programs get no input. Their files are in memory and gone when they end.
+- A program that writes more than 1 MB, or more than 100,000 times, is stopped.
+- There are no shared libraries, and so no choice between them and executables.
+- The window runs jobs through eacp's `Processes::WasmJob`.
+
+In the plain page programs get their input when they start, and have neither files nor
+`sleep`. Its workers and the functions of WASI are in `Apps/WebCompiler/WasmJob`, which
+knows nothing of the compiler; `WasmJob.js` describes how to use it.
+
 ### Downloads
 
 The first configure downloads the LLVM source archive (179 MB), on Linux two Debian
-packages with glibc's and Linux's headers (5 MB), eacp, ECode and their dependencies.
+packages with glibc's and Linux's headers (5 MB), eacp, ECode and their dependencies. For
+the web it is LLVM, wasi-sdk's libraries (120 MB), eacp, ECode and their dependencies.
 The last three options below are for Linux. To use
 local copies, set these when configuring, as in `-DCPM_eacp_SOURCE=<path>`:
 
@@ -269,6 +343,7 @@ local copies, set these when configuring, as in `-DCPM_eacp_SOURCE=<path>`:
 | --- | --- |
 | `CPM_LLVMProject_SOURCE` | An unpacked `llvm-project` |
 | `CPM_eacp_SOURCE`, `CPM_ECode_SOURCE` | A checkout |
+| `CPM_WasiSysroot_SOURCE`, `CPM_WasiBuiltins_SOURCE` | wasi-sdk's `wasi-sysroot` and `libclang_rt`, unpacked |
 | `EMBEDDED_COMPILER_GLIBC_PACKAGE` | A `libc6-dev` `.deb`; its hash is not checked |
 | `EMBEDDED_COMPILER_LINUX_HEADERS_PACKAGE` | A `linux-libc-dev` `.deb`; its hash is not checked |
 | `EMBEDDED_COMPILER_RUNTIMES_SYSROOT` | A sysroot to compile the runtime libraries against, in place of the shipped one |

@@ -71,6 +71,49 @@ auto tProblems = test("BuildState/problemsAreWorded") = []
           == "Could not start /tools/EmbeddedCompiler");
 };
 
+auto tNoExitCode = test("BuildState/crashWithoutAnExitCode") = []
+{
+    check(finish({.status = BuildStatus::crashed}).status == "The compiler crashed");
+};
+
+auto tDownloading = test("BuildState/downloadCanBeCancelled") = []
+{
+    const auto state =
+        getDownloadingState({.loaded = 12'340'000, .total = 70'800'000});
+
+    check(state.status == "Downloading the compiler: 12.3 of 70.8 MB");
+    check(!state.canBuild);
+    check(state.canCancel);
+
+    check(getDownloadingState({.loaded = 5, .total = 5}).status
+          == getBuildingState().status);
+};
+
+auto tProgram = test("BuildState/programs") = []
+{
+    check(!getRunningState().canBuild);
+    check(getRunningState().canCancel);
+
+    const auto succeeded = getEndedState({.exitCode = 0});
+    check(succeeded.status == "Exit code 0");
+    check(succeeded.tone == StatusTone::good);
+
+    const auto failed = getEndedState({.exitCode = 3});
+    check(failed.status == "Exit code 3");
+    check(failed.tone == StatusTone::bad);
+
+    const auto crashed = getEndedState(
+        {.status = ProgramStatus::crashed, .crashMessage = "unreachable"});
+    check(crashed.status == "The program crashed: unreachable");
+    check(crashed.tone == StatusTone::bad);
+
+    const auto stopped = getEndedState({.status = ProgramStatus::stopped});
+    check(stopped.status == "Stopped");
+    check(stopped.tone == StatusTone::neutral);
+    check(stopped.canBuild);
+    check(!stopped.canCancel);
+};
+
 auto tCancelled = test("BuildState/cancellingIsNotAProblem") = []
 {
     const auto state = finish({.status = BuildStatus::cancelled});

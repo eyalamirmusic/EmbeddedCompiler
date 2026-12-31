@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>EmbeddedCompiler</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="Page.css">
+    <script type="module" src="Page.js"></script>
+</head>
+<body>
+    <label for="source">C++ source</label>
+    <textarea id="source" rows="22" spellcheck="false" autocomplete="off">
+#include &lt;algorithm&gt;
+#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+
+int main()
+{
+    auto names = std::vector&lt;std::string&gt; {};
+    auto name = std::string {};
+
+    while (std::cin &gt;&gt; name)
+        names.push_back(name);
+
+    std::sort(names.begin(), names.end());
+
+    for (const auto&amp; sorted: names)
+        std::cout &lt;&lt; "Hello, " &lt;&lt; sorted &lt;&lt; "!\n";
+}
+</textarea>
+
+    <label for="input">Standard input</label>
+    <textarea id="input" rows="2" spellcheck="false" autocomplete="off">world browser</textarea>
+
+    <div>
+        <button id="run" disabled>Run</button>
+        <button id="stop" disabled>Stop</button>
+        <span id="status" role="status"></span>
+    </div>
+
+    <pre id="output" aria-label="Output"></pre>
+</body>
+</html>

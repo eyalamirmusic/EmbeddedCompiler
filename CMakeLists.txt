@@ -23,6 +23,32 @@ endif ()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
 
+# For the web the compiler and the window are two modules. The compiler's is added first,
+# as it does without eacp and its compile options.
+if (EMSCRIPTEN)
+    set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+    include(AppData)
+    find_package(LLVMProject REQUIRED)
+    include(Licenses)
+    include(WebSysroot)
+
+    enable_testing()
+    add_subdirectory(Lib/EmbeddedCompiler/CommandLine)
+    add_subdirectory(Lib/EmbeddedCompiler/Toolchain)
+    add_subdirectory(Apps/WebCompiler)
+    add_subdirectory(Tests/WebCompiler)
+
+    find_package(eacp REQUIRED)
+    find_package(ECode REQUIRED)
+    eacp_default_setup()
+
+    add_subdirectory(Lib/EmbeddedCompiler/Build)
+    add_subdirectory(Lib/EmbeddedCompiler/Window)
+    add_subdirectory(Apps/WebWindow)
+    add_subdirectory(Tests/WebWindow)
+    return()
+endif ()
+
 include(AppData)
 include(HotReload)
 find_package(LLVMProject REQUIRED)

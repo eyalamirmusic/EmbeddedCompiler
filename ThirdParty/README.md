@@ -7,8 +7,12 @@ EmbeddedCompiler's own `LICENSE`.
 
 The macOS app contains less: of the files below it ships only clang's headers and
 compiler-rt, and it does not link glslang, volk, Vulkan-Headers,
-VulkanMemoryAllocator or wayland-protocols. Its `licenses` leaves out only `glibc` and
-`linux`.
+VulkanMemoryAllocator or wayland-protocols. Its `licenses` leaves out only `glibc`,
+`linux` and what only the web compiler has.
+
+The web compiler is LLVM, clang and lld and what [its own section](#the-web-compiler)
+lists, and the [web window](#the-web-window) has one too. The `licenses` of each has the
+texts of what it contains.
 
 Every text is copied unchanged from the source named here, except the
 `*-notice.txt` files and those of the Wayland protocols: each is the opening comment
@@ -70,7 +74,42 @@ wayland-protocols is whatever the build machine has.
 The graphics, font and C++ libraries that the executable loads from the system are
 not shipped.
 
+## The web compiler
+
+`WebCompiler.sysroot` holds clang's headers from the LLVM archive above, and unchanged
+files of [wasi-sdk 34][wasi-sdk]'s `wasi-sysroot` and `libclang_rt`:
+
+| Component | Version | Licence | Source |
+| --- | --- | --- | --- |
+| [wasi-libc](wasi-libc) | 2e6fb9d8 | Apache 2.0 with LLVM exceptions, Apache 2.0 or MIT; parts of [musl](wasi-libc/musl), [cloudlibc](wasi-libc/cloudlibc) and [musl-fts](wasi-libc/musl-fts) have their own, and dlmalloc is in the public domain | <https://github.com/WebAssembly/wasi-libc> |
+| [libc++](LLVM/libcxx), [libc++abi](LLVM/libcxxabi), [libunwind](LLVM/libunwind), [compiler-rt](LLVM/compiler-rt) | 23.1.0, 895aa2c8 | as above | <https://github.com/llvm/llvm-project>, with the patches in wasi-sdk's `src` |
+
+`WebCompiler.js` and `WebCompiler.wasm` contain, besides LLVM, clang and lld:
+
+| Component | Version | Licence | Source |
+| --- | --- | --- | --- |
+| [Emscripten](emscripten), its C library made from [musl](emscripten/musl) included | 7.0.0 | MIT or University of Illinois/NCSA; musl is MIT | <https://github.com/emscripten-core/emscripten> |
+| [libc++](LLVM/libcxx), [libc++abi](LLVM/libcxxabi), [compiler-rt](LLVM/compiler-rt) | Emscripten's copies | as above | same |
+
+The version of Emscripten is whatever the build machine has.
+
+## The web window
+
+`WebWindow.js` contains eacp, ECode and what they need of the first table: Miro,
+ea_data_structures, ResEmbed, ESIMD, tree-sitter and its two grammars, fmt, miniz and
+stb. It also has Emscripten's libraries, as above, and:
+
+| Component | Version | Licence | Source |
+| --- | --- | --- | --- |
+| [DejaVu Sans and DejaVu Sans Mono](DejaVu) | 2.37 | Bitstream Vera and Arev licences; DejaVu's changes are in the public domain | eacp's `ThirdParty/DejaVu` |
+| [FreeType](FreeType) | 2.14.3 | FreeType License (or GPL 2.0) | <https://github.com/freetype/freetype> |
+| [HarfBuzz](HarfBuzz) | 3.2.0 | MIT | <https://github.com/harfbuzz/harfbuzz> |
+| [Dawn's `emdawnwebgpu`](emdawnwebgpu) | 20260423.175430 | BSD 3-Clause; [parts](emdawnwebgpu/webgpu) under Emscripten's licence | <https://dawn.googlesource.com/dawn> |
+
+Emscripten chooses the versions of the last three.
+
 [llvm]: https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8
+[wasi-sdk]: https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34
 [glibc-deb]: https://snapshot.debian.org/archive/debian-security/20240630T100320Z/pool/updates/main/g/glibc/libc6-dev_2.28-10+deb10u4_arm64.deb
 [glibc-page]: https://snapshot.debian.org/package/glibc/2.28-10%2Bdeb10u4/
 [glibc-dsc]: https://snapshot.debian.org/archive/debian-security/20240630T100320Z/pool/updates/main/g/glibc/glibc_2.28-10+deb10u4.dsc

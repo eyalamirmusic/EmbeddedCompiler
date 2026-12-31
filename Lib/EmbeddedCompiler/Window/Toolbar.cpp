@@ -85,8 +85,13 @@ void ToolbarContent::resized()
     area.removeFromLeft(gap);
     cancel.setBounds(area.removeFromLeft(buttonWidth));
     area.removeFromLeft(gap * 2.f);
-    executable.setBounds(area.removeFromLeft(executableWidth));
-    area.removeFromLeft(gap);
+
+    if (executable.isVisible())
+    {
+        executable.setBounds(area.removeFromLeft(executableWidth));
+        area.removeFromLeft(gap);
+    }
+
     status.setBounds(area);
 }
 

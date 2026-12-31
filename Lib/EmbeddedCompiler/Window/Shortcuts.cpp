@@ -8,6 +8,8 @@ bool hasShortcutModifier(const eacp::Graphics::ModifierKeys& modifiers)
 {
 #if defined(__APPLE__)
     return modifiers.command && !modifiers.control && !modifiers.alt;
+#elif defined(__EMSCRIPTEN__)
+    return modifiers.command != modifiers.control && !modifiers.alt;
 #else
     return modifiers.control && !modifiers.command && !modifiers.alt;
 #endif

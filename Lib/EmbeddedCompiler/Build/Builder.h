@@ -4,6 +4,7 @@
 #include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/Core/Utils/Time.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,13 +15,14 @@ namespace EmbeddedCompiler
 {
 enum class BuildOutput
 {
+    // Not supported on the web.
     sharedLibrary,
     executable
 };
 
 struct BuildSettings
 {
-    // An EmbeddedCompiler executable.
+    // An EmbeddedCompiler executable. The web always uses the module beside the page.
     eacp::FilePath compiler = eacp::Files::executablePath();
 
     // Extra arguments for its c++ command, which runs in a temporary folder: paths
@@ -48,16 +50,26 @@ struct BuildResult
 {
     BuildStatus status = BuildStatus::failed;
 
+    static constexpr auto noExitCode = -1;
+
     // The compiler's own. Only for succeeded, failed and crashed. After a crash on
-    // Windows it is the exception's code, which is negative as an int.
-    int exitCode = -1;
+    // Windows it is the exception's code, which is negative as an int, and on the web
+    // there is none.
+    int exitCode = noExitCode;
 
     // The built file. Only for succeeded.
     eacp::FilePath file {};
 };
 
-// Compiles and links one source text by running EmbeddedCompiler as a child process.
-// Main thread only. The callbacks run from the event loop, never inside build() or
+// In bytes.
+struct DownloadProgress
+{
+    std::int64_t loaded = 0;
+    std::int64_t total = 0;
+};
+
+// Compiles and links one source text by running EmbeddedCompiler as a child process, or
+// on the web in a worker. Main thread only. The callbacks run from the event loop, never inside build() or
 // cancel(), and may start another build or destroy the Builder.
 class Builder
 {
@@ -80,6 +92,11 @@ public:
 
     // Take effect at the next build().
     BuildSettings settings;
+
+    // Only on the web, whose first build may have to download the compiler. The timeout
+    // starts after that.
+    std::function<void(const DownloadProgress& progress)> onDownload =
+        [](const DownloadProgress&) {};
 
     // Whole lines, except that the last one may lack its line break.
     std::function<void(std::string_view lines)> onOutput = [](std::string_view) {};

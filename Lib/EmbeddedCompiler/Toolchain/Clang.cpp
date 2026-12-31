@@ -45,8 +45,14 @@ using FailingCommands =
 
 std::string getExecutablePath()
 {
+#ifdef __EMSCRIPTEN__
+    // A WebAssembly module has no file of its own. The files that ship with the
+    // compiler go beside this one, which need not exist.
+    return "/EmbeddedCompiler/EmbeddedCompiler";
+#else
     return llvm::sys::fs::getMainExecutable(
         nullptr, reinterpret_cast<void*>(&getExecutablePath));
+#endif
 }
 
 std::string getLibraryDirectory(llvm::StringRef executable)

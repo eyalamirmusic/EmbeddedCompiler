@@ -47,6 +47,22 @@ function(embedded_compiler_add_llvm)
     set(CLANG_PLUGIN_SUPPORT OFF)
     set(LLD_BUILD_TOOLS OFF)
 
+    # Compiling LLVM to WebAssembly. LLVM_NATIVE_ARCH follows the host triple, which LLVM
+    # would otherwise guess from the machine that builds. LLVM builds its TableGen tools
+    # for that machine by itself.
+    if (EMSCRIPTEN)
+        set(LLVM_HOST_TRIPLE wasm32-unknown-emscripten)
+        set(LLVM_DEFAULT_TARGET_TRIPLE wasm32-unknown-emscripten)
+        set(LLVM_TARGETS_TO_BUILD WebAssembly)
+        set(LLVM_ENABLE_THREADS OFF)
+
+        # Such code is only for modules that load others, and is larger.
+        set(LLVM_ENABLE_PIC OFF)
+
+        # The module has to be downloaded.
+        set(CMAKE_BUILD_TYPE MinSizeRel)
+    endif ()
+
     # The hash is the digest GitHub publishes for the release asset.
     CPMAddPackage(
             NAME LLVMProject
@@ -96,6 +112,7 @@ function(embedded_compiler_add_llvm)
             $<$<PLATFORM_ID:Linux>:lldELF>
             $<$<PLATFORM_ID:Darwin>:lldMachO>
             $<$<PLATFORM_ID:Windows>:lldCOFF>
+            $<$<PLATFORM_ID:Emscripten>:lldWasm>
             lldCommon
             LLVM${arch}CodeGen
             LLVM${arch}AsmParser

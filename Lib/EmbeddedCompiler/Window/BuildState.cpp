@@ -14,6 +14,9 @@ std::string getFailureText(int exitCode)
 
 std::string getCrashText(int exitCode)
 {
+    if (exitCode == BuildResult::noExitCode)
+        return "The compiler crashed";
+
     // Windows' exception codes are known by their hexadecimal form.
     const auto code = exitCode < 0
                           ? eacp::Strings::format("0x{:08X}", (unsigned) exitCode)
@@ -64,6 +67,51 @@ BuildState getFinishedState(const BuildResult& result, const BuildSettings& sett
 
         case BuildStatus::couldNotStart:
             return {.status = "Could not start " + settings.compiler.str(),
+                    .tone = StatusTone::bad};
+    }
+
+    return getReadyState();
+}
+
+BuildState getDownloadingState(const DownloadProgress& progress)
+{
+    if (progress.loaded >= progress.total)
+        return getBuildingState();
+
+    constexpr auto megabyte = 1e6;
+
+    auto state = getBuildingState();
+    state.status =
+        eacp::Strings::format("Downloading the compiler: {:.1f} of {:.1f} MB",
+                              (double) progress.loaded / megabyte,
+                              (double) progress.total / megabyte);
+
+    return state;
+}
+
+BuildState getRunningState()
+{
+    return {.status = "Running...", .canBuild = false, .canCancel = true};
+}
+
+BuildState getEndedState(const ProgramResult& result)
+{
+    switch (result.status)
+    {
+        case ProgramStatus::exited:
+            return {.status = eacp::Strings::format("Exit code {}", result.exitCode),
+                    .tone =
+                        result.exitCode == 0 ? StatusTone::good : StatusTone::bad};
+
+        case ProgramStatus::crashed:
+            return {.status = "The program crashed: " + result.crashMessage,
+                    .tone = StatusTone::bad};
+
+        case ProgramStatus::stopped:
+            return {.status = "Stopped"};
+
+        case ProgramStatus::wroteTooMuch:
+            return {.status = "Stopped: the program wrote too much",
                     .tone = StatusTone::bad};
     }
 

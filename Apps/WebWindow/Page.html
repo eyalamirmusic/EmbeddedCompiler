@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="@EACP_WEB_PAGE_DESCRIPTION@">
+<title>EmbeddedCompiler</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #1b1d21;
+    color: #d6d8dc;
+    font: 14px/1.45 system-ui, sans-serif;
+  }
+
+  /* The window takes the canvas once it opens. Before, and if it fails, there is text. */
+  #stage { display: none; position: relative; flex: 1; min-height: 0; }
+  .claimed #stage { display: block; }
+  #canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    outline: none;
+  }
+  #status, #updated, #output { margin: 0; padding: 12px; }
+  #status.failed, #status.blocked, #updated { color: #f0a35e; }
+  .claimed #status:not(.failed, .blocked) { display: none; }
+  #output { display: none; max-height: 40%; overflow: auto; white-space: pre-wrap; }
+  #status.failed ~ #output { display: block; }
+  #output .note { display: none; }
+
+  footer {
+    margin-top: auto;
+    padding: 2px 12px;
+    font-size: 11px;
+    text-align: right;
+  }
+  footer a { margin-left: 12px; color: #9a9da4; }
+</style>
+</head>
+<body>
+<!-- eacp-app.js fills these two for eacp's own gallery. -->
+<div hidden><a id="back"></a><span id="badges"></span></div>
+<p id="updated" hidden>A part of this page could not be loaded. It may just have been
+updated: reload it.</p>
+<div id="status">Loading</div>
+<div id="stage"><canvas id="canvas"></canvas></div>
+<pre id="output"></pre>
+<footer>
+  <a href="https://github.com/eyalamirmusic/EmbeddedCompiler">Source code</a>
+  <a href="Licenses.html">Licences</a>
+</footer>
+<script type="application/json" id="eacp-config">@EACP_WEB_PAGE_CONFIG@</script>
+<script>
+  // What eacp-app.js calls the app in its messages would be the name of its target.
+  const settings = document.getElementById('eacp-config');
+  settings.textContent = JSON.stringify(
+      {...JSON.parse(settings.textContent), name: document.title});
+
+  // Errors of elements do not bubble.
+  addEventListener('error', ({target}) =>
+  {
+    if (target instanceof HTMLScriptElement)
+      document.getElementById('updated').hidden = false;
+  }, true);
+</script>
+<script src="eacp-app.js"></script>
+</body>
+</html>

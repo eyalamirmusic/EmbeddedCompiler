@@ -25,7 +25,9 @@ ctest --test-dir build --output-on-failure
   Run it after changes to what is shipped, or to how the C library is found.
 - Tests run the real executable. Those of the window need no display, and on Linux ask
   for Vulkan's software renderer.
-- `.github/workflows/build.yml` builds and tests on Linux, macOS and Windows.
+- `.github/workflows/build.yml` builds and tests on Linux, macOS and Windows, and for the
+  web. A push to main also publishes the tested `WebSite` folder of the web build
+  (`Apps/WebWindow/AssembleSite.cjs`) to GitHub Pages.
 
 ## Hard rules
 
@@ -52,12 +54,21 @@ ctest --test-dir build --output-on-failure
 
 ```
 Apps/EmbeddedCompiler/       the executable; stages what ships with it
+Apps/WebWindow/              the window as a WebAssembly module of its own, built into the
+                             folder of WebCompiler, from where its page loads the compiler;
+                             these two are all that a configure with Emscripten builds
+Apps/WebCompiler/            the compiler as a WebAssembly module, without eacp (README.md)
+  Page/                      a page that compiles and runs a program in the browser
+  WasmJob/                   runs a WebAssembly module in a worker; knows nothing of the
+                             compiler. Only Page/ uses it: the window has eacp's
 Lib/EmbeddedCompiler/
   CommandLine/               subcommands, --version and --help
   Toolchain/                 clang and lld behind an interface free of LLVM types;
                              Platform.h is what each system defines in a file of its own
   CLibrary/                  finds the C library the process runs with; Linux only
-  Build/                     runs the app itself as a child and collects its output
+  Build/                     runs the app itself as a child and collects its output; on the
+                             web Builder-Web.cpp runs WebCompiler in eacp's WasmJob, with
+                             the *Worker.js beside it, and ProgramRunner what was built
   Plugin/, HotReload/        a plugin's own header, and the host that compiles and reloads
                              it (CMake/HotReload.cmake; Apps/PluginDemo is the demo).
                              CMake/PluginEacp.cmake: the copy of eacp a plugin links with,
@@ -71,6 +82,8 @@ CMake/AppData.cmake          names the folder of what ships with the app, and si
                              macOS bundle; what is staged there must come before that
 CMake/FindLLVMProject.cmake  LLVM's version and options
 CMake/Sysroot.cmake          the pinned glibc and Linux header packages
+CMake/WebSysroot.cmake       the pinned WASI libraries for the web, packed into one file;
+                             their exception ABI has to match clang's
 CMake/LLVMRuntimes.cmake     builds libc++ and compiler-rt with the finished app; on
                              macOS only compiler-rt's builtins
 CMake/Licenses.cmake         stages the licence texts
