@@ -20,9 +20,19 @@ Processes::ProcessOptions makeCommand(const PluginSettings& settings,
     options.noWindow = true;
     runInside(folder, options);
 
+    if (!settings.launcher.empty())
+    {
+        options.arguments = settings.launcher;
+        options.arguments.push_back(options.executable);
+        options.executable = options.arguments.front();
+        options.arguments.erase(options.arguments.begin());
+    }
+
     // Hidden, or macOS would share inline functions between the host, the plugin and
     // the plugin's earlier generations.
-    options.arguments = {"c++", "-shared", "-fvisibility=hidden"};
+    options.arguments.push_back("c++");
+    options.arguments.push_back("-shared");
+    options.arguments.push_back("-fvisibility=hidden");
 
 #ifdef _WIN32
     // With -g, has a debugger open the copy of the PDB beside the loaded DLL. It would

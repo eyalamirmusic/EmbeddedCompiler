@@ -20,6 +20,9 @@ struct PluginSettings
     // Saving one of these compiles the plugin again. They need not be all of its
     // sources, and may be headers.
     eacp::Vector<eacp::FilePath> watchedFiles;
+
+    // Optional command to run the compiler through, for precompiling a header.
+    eacp::Vector<std::string> launcher {};
 };
 
 struct PluginText

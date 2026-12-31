@@ -49,3 +49,19 @@ if (TARGET embedded-compiler-plugin-eacp)
 
     add_dependencies(EacpPluginTests ${app_targets})
 endif ()
+
+nano_add_executable(PrecompiledHeaderTests
+        SOURCES PrecompiledHeaderTests.cpp
+        TARGETS embedded-compiler-hot-reload)
+target_compile_definitions(PrecompiledHeaderTests PRIVATE ${plugin_folder_definitions})
+
+# The test writes the source and both headers.
+embedded_compiler_add_hot_reload(PrecompiledHeaderTests HeaderTestPlugin
+        PRECOMPILE_HEADER "${CMAKE_CURRENT_BINARY_DIR}/Plugin Header.h"
+        SOURCES
+            "${CMAKE_CURRENT_BINARY_DIR}/HeaderTestPlugin.cpp"
+            "${CMAKE_CURRENT_BINARY_DIR}/Plugin Include/Value.h")
+target_include_directories(HeaderTestPlugin INTERFACE
+        "${CMAKE_CURRENT_BINARY_DIR}/Plugin Include")
+target_compile_definitions(HeaderTestPlugin INTERFACE "PREFIX=\"value \"")
+add_dependencies(PrecompiledHeaderTests ${app_targets})

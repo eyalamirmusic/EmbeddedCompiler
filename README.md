@@ -84,6 +84,21 @@ embedded_compiler_add_hot_reload(MyApp MyPlugin SOURCES Plugin.cpp)
 target_include_directories(MyPlugin INTERFACE Include)
 ```
 
+For faster edits when a group of headers seldom changes, include them in one
+header and name it with `PRECOMPILE_HEADER`:
+
+```cmake
+embedded_compiler_add_hot_reload(MyApp MyPlugin
+        PRECOMPILE_HEADER Stable.h SOURCES Plugin.cpp)
+```
+
+The first build precompiles `Stable.h` with the plugin's options, definitions and
+include paths. Every C++ source sees it before its first line. The host runs CMake
+on each build to reuse the result in the plugin's temporary folder. Saving
+`Stable.h` starts a new build. List any headers it includes in `SOURCES` to watch
+them too. The next build checks the headers used to make the precompiled header,
+even those it does not watch.
+
 A plugin can also use eacp's Core library, `eacp::Strings` for example. Say so with
 `EACP`:
 
