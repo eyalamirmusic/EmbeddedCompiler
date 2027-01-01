@@ -49,3 +49,38 @@ if (TARGET embedded-compiler-plugin-eacp)
 
     add_dependencies(EacpPluginTests ${app_targets})
 endif ()
+
+if (APPLE)
+    nano_add_executable(ViewPluginTests
+            SOURCES ViewPluginTests.cpp
+            TARGETS embedded-compiler-view-reload eacp-gpu)
+
+    target_compile_definitions(ViewPluginTests PRIVATE ${plugin_folder_definitions})
+
+    # The test writes the source.
+    embedded_compiler_add_hot_reload(ViewPluginTests ViewTestPlugin HOST_EACP
+            SOURCES "${CMAKE_CURRENT_BINARY_DIR}/ViewTestPlugin.cpp")
+
+    target_include_directories(ViewTestPlugin INTERFACE
+            "${CMAKE_CURRENT_SOURCE_DIR}/Test View")
+    target_link_libraries(ViewTestPlugin INTERFACE eacp-gpu)
+
+    add_dependencies(ViewPluginTests ${app_targets})
+
+    # Apart from ViewPluginTests, for each executable has one plugin.
+    nano_add_executable(ViewDemoTests
+            SOURCES ViewDemoTests.cpp
+            TARGETS view-demo-content eacp-gpu)
+
+    target_compile_definitions(ViewDemoTests PRIVATE ${plugin_folder_definitions})
+
+    # The test writes the source.
+    embedded_compiler_add_hot_reload(ViewDemoTests ViewDemoTestPlugin HOST_EACP
+            SOURCES "${CMAKE_CURRENT_BINARY_DIR}/ViewDemoTestPlugin.cpp")
+
+    target_include_directories(ViewDemoTestPlugin INTERFACE
+            "${CMAKE_CURRENT_SOURCE_DIR}/Test View")
+    target_link_libraries(ViewDemoTestPlugin INTERFACE eacp-gpu)
+
+    add_dependencies(ViewDemoTests ${app_targets})
+endif ()

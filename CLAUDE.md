@@ -61,6 +61,7 @@ Apps/WebCompiler/            the compiler as a WebAssembly module, without eacp 
   Page/                      a page that compiles and runs a program in the browser
   WasmJob/                   runs a WebAssembly module in a worker; knows nothing of the
                              compiler. Only Page/ uses it: the window has eacp's
+Apps/ReloadDemo/             source editor and status panel that PluginDemo and ViewDemo share
 Lib/EmbeddedCompiler/
   CommandLine/               subcommands, --version and --help
   Toolchain/                 clang and lld behind an interface free of LLVM types;
@@ -72,7 +73,9 @@ Lib/EmbeddedCompiler/
   Plugin/, HotReload/        a plugin's own header, and the host that compiles and reloads
                              it (CMake/HotReload.cmake; Apps/PluginDemo is the demo).
                              CMake/PluginEacp.cmake: the copy of eacp a plugin links with,
-                             which the finished app builds
+                             which the finished app builds. ReloadableView: a plugin that
+                             makes an eacp View with the host's own eacp (HOST_EACP), on
+                             macOS only; Apps/ViewDemo is the demo
   Window/                    editor, toolbar and log
 Tests/<Module>/              tests of a module
 Tests/App/                   tests that run the executable

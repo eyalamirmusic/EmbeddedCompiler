@@ -1,14 +1,9 @@
 # Apart from the app, for the tests.
 add_library(plugin-demo-content STATIC
         DemoContent.cpp
-        EditableDemo.cpp
-        SourceEditor.cpp)
+        EditableDemo.cpp)
 
-target_include_directories(plugin-demo-content PUBLIC "${EmbeddedCompiler_SOURCE_DIR}/Apps")
-target_link_libraries(plugin-demo-content PUBLIC
-        embedded-compiler-hot-reload
-        embedded-compiler-window
-        eacp-ui)
+target_link_libraries(plugin-demo-content PUBLIC reload-demo)
 
 set_default_target_setting(plugin-demo-content)
 

@@ -58,6 +58,7 @@ Plugins::HotReloadLoop::Options makeLoopOptions(const PluginSettings& settings,
     options.buildCommand = makeCommand(settings, folder, options.modulePath);
     options.sources.files = settings.watchedFiles;
     options.sources.pattern.clear();
+    options.validate = settings.validate;
 
     return options;
 }

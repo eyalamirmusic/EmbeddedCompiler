@@ -6,6 +6,37 @@ function(embedded_compiler_get_response_lines prefix list output)
     set(${output} "$<JOIN:$<LIST:TRANSFORM,${opened},APPEND,\">,\n>\n" PARENT_SCOPE)
 endfunction()
 
+# Has host export all of the static libraries it links with, and plugin find their symbols
+# there when it is loaded. The host's side is that of eacp's own hot reload.
+function(embedded_compiler_share_host_eacp host plugin)
+    eacp_set_default_visibility(${host})
+    set_target_properties(${host} PROPERTIES ENABLE_EXPORTS ON)
+    target_link_options(${host} PRIVATE LINKER:-export_dynamic)
+
+    # What ReloadablePlugin asks for is hidden. Here the type information and the static
+    # variables of eacp's headers have to be the host's. As these options come later,
+    # they win.
+    target_compile_options(${plugin} INTERFACE -fvisibility=default)
+
+    # Apple's compiler leaves the requires clause out of the symbol of a constrained
+    # function, such as those of eacp's shader values. Clang does so up to this ABI.
+    if (CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+        target_compile_options(${plugin} INTERFACE -fclang-abi-compat=17)
+    endif ()
+
+    if (CMAKE_OSX_DEPLOYMENT_TARGET)
+        target_compile_options(${plugin} INTERFACE
+                "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif ()
+
+    target_link_options(${plugin} INTERFACE "-Wl,-undefined,dynamic_lookup")
+
+    # At the end of the configure, when the host's libraries are final.
+    cmake_language(EVAL CODE "
+        cmake_language(DEFER DIRECTORY [[${CMAKE_SOURCE_DIR}]]
+                CALL eacp_link_hot_reload [[${host}]] [[${plugin}]])")
+endfunction()
+
 # Gives the executable host a plugin that EmbeddedCompiler compiles while the host runs:
 # when it starts, and again each time one of SOURCES is saved. CMake itself never
 # compiles the plugin. In the host, EmbeddedCompiler/HotReload/PluginTarget.h describes
@@ -25,11 +56,30 @@ endfunction()
 #
 # With EACP the plugin can include eacp's Core headers, and links with a copy of eacp-core
 # of its own. CMake/PluginEacp.cmake defines what that is on each system.
+#
+#   embedded_compiler_add_hot_reload(MyApp MyPlugin HOST_EACP SOURCES Views.cpp)
+#   target_link_libraries(MyApp PRIVATE eacp-gpu)
+#   target_link_libraries(MyPlugin INTERFACE eacp-gpu)
+#
+# With HOST_EACP the plugin uses the host's own eacp, so that eacp's objects, a View for
+# example, can cross between them. The plugin only compiles against the libraries it
+# names, and the host has to link them. Only on macOS so far. It makes every static
+# library in the host's link closure export its symbols, in this whole build directory.
 function(embedded_compiler_add_hot_reload host plugin)
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "EACP" "" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "EACP;HOST_EACP" "" "SOURCES")
 
     if (NOT ARG_SOURCES)
         message(FATAL_ERROR "embedded_compiler_add_hot_reload: ${plugin} needs SOURCES")
+    endif ()
+
+    if (ARG_HOST_EACP AND NOT APPLE)
+        message(FATAL_ERROR "embedded_compiler_add_hot_reload: ${plugin} cannot use "
+                "HOST_EACP, which is not supported on ${CMAKE_SYSTEM_NAME} yet")
+    endif ()
+
+    if (ARG_HOST_EACP AND ARG_EACP)
+        message(FATAL_ERROR "embedded_compiler_add_hot_reload: ${plugin} takes either "
+                "EACP or HOST_EACP")
     endif ()
 
     if (ARG_EACP AND NOT TARGET embedded-compiler-plugin-eacp)
@@ -65,6 +115,10 @@ function(embedded_compiler_add_hot_reload host plugin)
     if (ARG_EACP)
         target_link_libraries(${plugin} INTERFACE embedded-compiler-plugin-eacp)
         add_dependencies(${host} embedded-compiler-plugin-eacp)
+    endif ()
+
+    if (ARG_HOST_EACP)
+        embedded_compiler_share_host_eacp(${host} ${plugin})
     endif ()
 
     set(property "$<TARGET_PROPERTY:${plugin},INTERFACE")

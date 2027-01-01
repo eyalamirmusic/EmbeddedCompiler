@@ -6,61 +6,27 @@ using namespace eacp;
 
 namespace
 {
-constexpr auto margin = 16.f;
-constexpr auto lineHeight = 24.f;
-constexpr auto errorShare = 0.45f;
 constexpr auto messageFontSize = 44.f;
-
-const auto errorColour = Graphics::Color {0.95f, 0.48f, 0.46f};
-const auto attentionColour = Graphics::Color {0.95f, 0.75f, 0.40f};
-
-std::string getSourceText(const EmbeddedCompiler::PluginSettings& settings)
-{
-    if (settings.watchedFiles.empty())
-        return {};
-
-    return settings.watchedFiles[0].str();
-}
 } // namespace
 
 DemoContent::DemoContent(const EmbeddedCompiler::PluginSettings& settings)
-    : source(getSourceText(settings))
+    : ReloadPanel(settings)
     , plugin(settings)
 {
     message.setFontSize(messageFontSize);
     message.setJustification(UI::Justification::Centred);
-    source.setThemeColour(UI::ThemeKeys::dimText);
 
-    error.setMultiLine(true);
-    error.setReadOnly(true);
-    error.setColour(errorColour);
-
-    addChildren({editorState, source, message, error, status});
+    addChildren({message});
 
     plugin.onStateChanged = [this] { update(); };
-    showError({});
     update();
-}
-
-void DemoContent::showEditorState(const std::string& text, bool needsAttention)
-{
-    editorState.setText(text);
-
-    if (needsAttention)
-        editorState.setColour(attentionColour);
-    else
-        editorState.setThemeColour(UI::ThemeKeys::text);
 }
 
 void DemoContent::update()
 {
     using State = EmbeddedCompiler::ReloadablePlugin::State;
 
-    // The whole error is in the box, and too long for the status line.
-    if (plugin.getState() == State::BuildFailed && !plugin.getError().empty())
-        status.setText("Build failed");
-    else
-        status.setText(plugin.describeState());
+    showBuildState(plugin);
 
     if (plugin.getState() == State::Loaded)
         showMessage();
@@ -83,25 +49,9 @@ void DemoContent::showMessage()
     }
 }
 
-void DemoContent::showError(const std::string& text)
-{
-    error.setText(text);
-    error.setCaretPosition(0);
-    error.setVisible(!text.empty());
-    resized();
-}
-
 void DemoContent::resized()
 {
-    auto area = getLocalBounds().inset(margin);
-
-    editorState.setBounds(area.removeFromTop(lineHeight));
-    source.setBounds(area.removeFromTop(lineHeight));
-    status.setBounds(area.removeFromBottom(lineHeight));
-
-    if (error.isVisible())
-        error.setBounds(area.removeFromBottom(area.h * errorShare));
-
-    message.setBounds(area);
+    ReloadPanel::resized();
+    message.setBounds(getContentArea(getLocalBounds()));
 }
 } // namespace PluginDemo

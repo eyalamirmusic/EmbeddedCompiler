@@ -1,6 +1,6 @@
 #include "SourceEditor.h"
 
-namespace PluginDemo
+namespace ReloadDemo
 {
 using namespace eacp;
 
@@ -51,4 +51,4 @@ void SourceEditor::readChangesOnDisk()
         editorWidget().wake();
     }
 }
-} // namespace PluginDemo
+} // namespace ReloadDemo

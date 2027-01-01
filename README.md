@@ -115,6 +115,19 @@ crashes or never returns takes the app with it. The app reads the plugin's sourc
 EmbeddedCompiler from the folders it was built with, so this is for development and
 not for an app you ship.
 
+`Apps/ViewDemo` does the same for an eacp `View`, and runs on macOS only. Its window has
+the source, `Views.cpp`, beside the view that the source makes. Saving compiles it and
+puts a new view in place of the old one. An error is shown below the last view that
+worked.
+
+- The new view starts afresh: nothing of the old one's state is kept.
+- A view that crashes takes the app with it.
+- The source can use only the libraries that the app itself links, here eacp's Core,
+  Graphics and GPU among them.
+
+`EmbeddedCompiler/HotReload/ReloadableView.h` shows how to do this in an app of your own,
+with `HOST_EACP` in place of `EACP`.
+
 ### What ships beside the executable
 
 These folders have to stay beside the executable. Together they work from any

@@ -4,7 +4,7 @@
 
 #include <eacp/Core/Utils/FileWatcher.h>
 
-namespace PluginDemo
+namespace ReloadDemo
 {
 // Edits one C++ file, and follows what others write to it. Text that is not saved is
 // never replaced. onTextChanged is also called when the state changes.
@@ -38,4 +38,4 @@ private:
     bool saveFailed = false;
     eacp::Files::FileWatcher watcher;
 };
-} // namespace PluginDemo
+} // namespace ReloadDemo

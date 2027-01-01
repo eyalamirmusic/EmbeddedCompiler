@@ -20,6 +20,11 @@ struct PluginSettings
     // Saving one of these compiles the plugin again. They need not be all of its
     // sources, and may be headers.
     eacp::Vector<eacp::FilePath> watchedFiles;
+
+    // Asked before a plugin replaces the last one. A text other than an empty one is
+    // the reason to refuse it.
+    eacp::Plugins::ReloadableLibrary::ValidateFunc validate =
+        [](const eacp::Plugins::DynamicLibrary&) { return std::string {}; };
 };
 
 struct PluginText
@@ -57,6 +62,17 @@ public:
 
     // Calls a function that the plugin exports with EMBEDDED_COMPILER_PLUGIN_TEXT.
     [[nodiscard]] PluginText callText(const std::string& function);
+
+    // Null when no plugin is loaded, or it exports no such function. Not to be called
+    // once onStateChanged has reported another generation.
+    template <typename Function>
+    [[nodiscard]] Function findFunction(const std::string& name)
+    {
+        if (getGeneration() == 0)
+            return nullptr;
+
+        return loop.getLibrary().findFunction<Function>(name);
+    }
 
     // Called from the event loop, and must not destroy the plugin.
     std::function<void()> onStateChanged = [] {};
