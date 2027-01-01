@@ -2,8 +2,10 @@
 // other workers can load WebCompiler.js, which is not one either.
 //
 // script is the address of WebCompiler.js and sysroot an ArrayBuffer. files has pairs of a
-// path and the content, and the files that are returned are a Map of the same.
-export async function runCompiler({module, args, files, outputs, script, sysroot, write})
+// path and the content, and the files that are returned are a Map of the same. prepare and
+// collect get the file system before and after the job, and collect returns more files.
+export async function runCompiler({module, args, files, outputs, script, sysroot, write,
+                                   prepare = () => {}, collect = () => []})
 {
     importScripts(script);
 
@@ -23,9 +25,12 @@ export async function runCompiler({module, args, files, outputs, script, sysroot
     for (const [path, content] of files)
         FS.writeFile(path, content);
 
+    prepare(FS);
+
     // The compiler's own name is not an argument here.
     const exitCode = compiler.callMain(args.slice(1));
-    const made = outputs.filter(path => FS.analyzePath(path).exists);
+    const made = outputs.filter(path => FS.analyzePath(path).exists)
+                     .map(path => [path, FS.readFile(path)]);
 
-    return {exitCode, files: new Map(made.map(path => [path, FS.readFile(path)]))};
+    return {exitCode, files: new Map([...made, ...collect(FS)])};
 }

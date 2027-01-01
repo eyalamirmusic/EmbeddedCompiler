@@ -61,11 +61,12 @@ std::string
 
 struct OpenDemo
 {
-    static EmbeddedCompiler::PluginSettings writeSource()
+    EmbeddedCompiler::PluginSettings writeSource() const
     {
-        const auto settings = EmbeddedCompiler::getPluginSettings();
-        Files::writeFile(settings.watchedFiles[0], viewSource);
-        return settings;
+        auto result = EmbeddedCompiler::getPluginSettings();
+        result.cacheDirectory = cache.path();
+        Files::writeFile(result.watchedFiles[0], viewSource);
+        return result;
     }
 
     void saveWith(const std::string& from, const std::string& to)
@@ -100,6 +101,7 @@ struct OpenDemo
         return panel.error.isVisible() && contains(panel.error.getText(), part);
     }
 
+    TemporaryFile cache {};
     EmbeddedCompiler::PluginSettings settings = writeSource();
     ViewDemo::EditableViewDemo view {settings};
     ReloadDemo::ReloadPanel& panel = view.demo.panel.root;

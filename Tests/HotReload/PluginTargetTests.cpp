@@ -7,7 +7,11 @@ using namespace EmbeddedCompiler;
 
 auto tTarget = test("HotReload/cmakePassesThePluginsArgumentsOn") = []
 {
-    const auto settings = getPluginSettings();
+    const auto cache = eacp::TemporaryFile {};
+    auto settings = getPluginSettings();
+    check(settings.cacheDirectory == getDefaultCacheDirectory());
+    settings.cacheDirectory = cache.path();
+
     auto plugin = ReloadablePlugin {settings};
 
     check(settings.watchedFiles.size() == 2);

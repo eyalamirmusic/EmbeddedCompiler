@@ -105,6 +105,7 @@ async function waitForLog(pattern)
     try
     {
         await waitFor(matches, `the log ${pattern}`);
+        return text;
     }
     catch (error)
     {
@@ -432,6 +433,211 @@ test('cancels a compilation', async () =>
 
     // Build does nothing while another build is running.
     await checkBuilds();
+});
+
+// Notes what each compilation gets of the cache and what it returns. With breaksCache, a
+// compiler that is told to use the cache crashes.
+const watchCompilations = (breaksCache = false) => browser.evaluate(`(() =>
+{
+    const post = Worker.prototype.postMessage;
+    const listCache = files =>
+        [...files].filter(([path]) => path.startsWith('/compile-cache/'))
+            .map(([path, content]) => ({path, size: content.length}));
+    const list = files => listCache(files).filter(({path}) => path.endsWith('.pch'));
+
+    // Runs in the worker, whose source is a Blob.
+    function breakCache()
+    {
+        const load = importScripts;
+
+        globalThis.importScripts = script =>
+        {
+            load(script);
+            const create = createWebCompiler;
+
+            globalThis.createWebCompiler = async options =>
+            {
+                const compiler = await create(options);
+                const {callMain} = compiler;
+
+                compiler.callMain = args =>
+                {
+                    if (args.some(argument => argument.startsWith('--compile-cache=')))
+                        throw new Error('broken');
+
+                    return callMain(args);
+                };
+
+                return compiler;
+            };
+        };
+    }
+
+    if (${breaksCache})
+        globalThis.Blob = class extends Blob
+        {
+            constructor(parts, options)
+            {
+                super([\`(\${breakCache})();\\n\`, ...parts], options);
+            }
+        };
+
+    globalThis.compilations = [];
+
+    Worker.prototype.postMessage = function(message, ...rest)
+    {
+        if (message.args?.includes('c++'))
+        {
+            const start = performance.now();
+            const compilation = {
+                usesCache: message.args.some(
+                    argument => argument.startsWith('--compile-cache=')),
+                given: list(message.files),
+            };
+            compilations.push(compilation);
+
+            this.addEventListener('message', ({data}) =>
+            {
+                if (data.type !== 'exited')
+                    return;
+
+                compilation.returned = list(data.files);
+                compilation.allReturned = listCache(data.files);
+                compilation.time = Math.round(performance.now() - start);
+            });
+        }
+
+        post.call(this, message, ...rest);
+    };
+})()`);
+
+const getCompilations = () => browser.evaluate('compilations');
+
+test('precompiles the #includes for the next build', async () =>
+{
+    await watchCompilations();
+    await checkBuilds();
+    await checkBuilds();
+    await build('#include <iostream>\nint main() { return missing; }\n');
+    await waitForLog(/^main\.cpp:2:21: error: use of undeclared identifier 'missing'\n/);
+
+    const includes = '#include <iostream>\n#include <string>\n';
+    await build(`${includes}int main() { std::cout << std::string(3, 'a'); }\n`);
+    await waitForLog(/^aaa\n\[Exit code 0\]$/);
+    await build(`${includes}int main() { std::cout << std::string(3, 'b'); }\n`);
+    await waitForLog(/^bbb\n\[Exit code 0\]$/);
+
+    const compilations = await getCompilations();
+    console.log(`compiled in ${compilations.map(({time}) => time).join(', ')} ms`);
+
+    const [first, second, failing, changed, last] = compilations;
+    const isUsedFrom = (previous, compilation) =>
+    {
+        assert.deepEqual(compilation.given, previous);
+
+        // Without content, as the page has it already.
+        assert.deepEqual(compilation.returned, [{path: previous[0].path, size: 0}]);
+    };
+
+    assert.deepEqual(first.given, []);
+    assert.equal(first.returned.length, 1);
+    console.log(`precompiled ${first.returned[0].size} bytes`);
+    isUsedFrom(first.returned, second);
+    isUsedFrom(first.returned, failing);
+
+    // Only what the latest build used is kept.
+    assert.equal(changed.returned.length, 1);
+    assert.notEqual(changed.returned[0].path, first.returned[0].path);
+    isUsedFrom(changed.returned, last);
+});
+
+test('does not compile an unchanged source again', async () =>
+{
+    const getSource = text =>
+        `#include <iostream>\nint main() { std::cout << "${text}"; }\n`;
+    const isFinished = count => browser.evaluate(
+        `compilations.length === ${count} && compilations.at(-1).returned !== undefined`);
+
+    await watchCompilations();
+
+    for (const [index, text] of ['same', 'same', 'other'].entries())
+    {
+        await build(getSource(text));
+        await waitFor(() => isFinished(index + 1), 'the compilation');
+        await waitForLog(new RegExp(`^${text}\\n\\[Exit code 0\\]$`));
+    }
+
+    const compilations = await getCompilations();
+    console.log(`compiled in ${compilations.map(({time}) => time).join(', ')} ms`);
+
+    const [first, unchanged, edited] = compilations.map(({allReturned}) => allReturned);
+    const findObject = files => files.find(({path}) => path.endsWith('.o'));
+    assert.ok(findObject(first)?.size > 0);
+
+    // A compilation writes at least the list of what it has read.
+    assert.deepEqual(unchanged, first.map(({path}) => ({path, size: 0})));
+
+    assert.ok(findObject(edited)?.size > 0);
+    assert.notEqual(findObject(edited).path, findObject(first).path);
+});
+
+test('keeps what is precompiled when a build is cancelled', async () =>
+{
+    await watchCompilations();
+    await checkBuilds();
+    await build(slowSource);
+    await sleep(1000);
+    await clickOn('cancel');
+    await checkBuilds();
+
+    const [first, cancelled, last] = await getCompilations();
+    assert.equal(first.returned.length, 1);
+    assert.equal(cancelled.returned, undefined);
+    assert.deepEqual(last.given, first.returned);
+});
+
+test('builds without the cache after it has crashed', async () =>
+{
+    await watchCompilations(true);
+    await checkBuilds();
+    await checkBuilds();
+
+    const compilations = await getCompilations();
+    assert.deepEqual(compilations.map(({usesCache}) => usesCache), [true, false]);
+});
+
+test('shows a crash of the compiler once', async () =>
+{
+    await watchCompilations();
+    await checkBuilds();
+    await build('#include <iostream>\n#pragma clang __debug crash\nint main() {}\n');
+    await waitForLog(/^The compiler crashed: [^\n]+$/);
+    await checkBuilds();
+
+    const compilations = await getCompilations();
+    assert.ok(compilations.at(-1).usesCache);
+    assert.equal(compilations.at(-1).returned[0].size, 0);
+});
+
+test('shows a fatal error of LLVM as without the cache', async () =>
+{
+    const show = async breaksCache =>
+    {
+        await openWindow();
+        await watchCompilations(breaksCache);
+        await checkBuilds();
+        await build('#include <iostream>\n#pragma clang __debug llvm_fatal_error\n'
+                    + 'int main() {}\n');
+        const text = await waitForLog(/^fatal error: error in backend: [^]*\n$/);
+        await checkBuilds();
+
+        const compilations = await getCompilations();
+        assert.deepEqual(compilations.map(({usesCache}) => usesCache),
+                         [true, !breaksCache, !breaksCache]);
+        return text;
+    };
+
+    assert.equal(await show(false), await show(true));
 });
 
 test('cancels a program that does not end', async () =>

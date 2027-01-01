@@ -39,8 +39,23 @@ struct Folders
 
     bool hasNoBuilds() const { return std::filesystem::is_empty(builds.str()); }
 
+    // Files of a kind that the builds have left in the cache.
+    int countCached(const std::string& extension) const
+    {
+        auto count = 0;
+        auto error = std::error_code {};
+
+        for (const auto& file:
+             std::filesystem::directory_iterator {cache.str(), error})
+            if (file.path().extension() == extension)
+                ++count;
+
+        return count;
+    }
+
     TemporaryFile root;
     FilePath builds = root.path() / "builds";
+    FilePath cache = root.path() / "cache";
 };
 
 struct Recorder
@@ -50,6 +65,7 @@ struct Recorder
         auto settings = BuildSettings {};
         settings.compiler = EMBEDDED_COMPILER_APP;
         settings.temporaryDirectory = folders.builds;
+        settings.cacheDirectory = folders.cache;
         builder.emplace(settings);
 
         builder->onOutput = [this](std::string_view lines) { output += lines; };
@@ -96,6 +112,20 @@ struct Recorder
     std::string outputAtFinish;
     Vector<BuildResult> results;
 };
+
+// One that is slow to compile, for its headers.
+std::string sourceWithHeaders(const std::string& answer)
+{
+#ifdef _WIN32
+    const auto exported = std::string {"extern \"C\" __declspec(dllexport) "};
+#else
+    const auto exported = std::string {"extern \"C\" "};
+#endif
+
+    return "#include <functional>\n#include <iostream>\n#include <vector>\n"
+           + exported + "int answer() { return std::vector<int> {" + answer
+           + "}.front(); }\n";
+}
 
 int callAnswer(const FilePath& path)
 {
@@ -380,6 +410,78 @@ auto tInUse = test("Build/succeedsWhileTheLatestLibraryIsLoaded") = []
     check(second.status == BuildStatus::succeeded);
     check(second.file != first);
     check(callAnswer(second.file) == 42);
+    check(recorder.output.empty());
+};
+
+auto tDefaultCache = test("Build/cacheIsInTheUsersFolderUnlessGiven") = []
+{
+    const auto directory = BuildSettings {}.cacheDirectory;
+
+    check(directory == getDefaultCacheDirectory());
+    check(directory.isAbsolute());
+    check(directory.str().ends_with("/EmbeddedCompiler/CompileCache"));
+};
+
+auto tCache = test("Build/editedSourceUsesTheCachedHeaders") = []
+{
+    auto folders = Folders {};
+    auto recorder = Recorder {folders};
+
+    check(callAnswer(recorder.build(sourceWithHeaders("1")).file) == 1);
+    check(folders.countCached(".pch") == 1);
+    check(folders.countCached(".o") == 1);
+
+    check(callAnswer(recorder.build(sourceWithHeaders("2")).file) == 2);
+    check(folders.countCached(".pch") == 1);
+    check(folders.countCached(".o") == 2);
+
+    // As after a restart of the app.
+    auto next = Recorder {folders};
+    check(callAnswer(next.build(sourceWithHeaders("1")).file) == 1);
+    check(folders.countCached(".pch") == 1);
+    check(folders.countCached(".o") == 2);
+    check(recorder.output.empty());
+    check(next.output.empty());
+};
+
+auto tNoCache = test("Build/noCacheIsWrittenWithoutAFolder") = []
+{
+    auto folders = Folders {};
+    auto recorder = Recorder {folders};
+
+    check(callAnswer(recorder.build(sourceWithHeaders("1")).file) == 1);
+
+    recorder.builder->settings.cacheDirectory = {};
+    check(callAnswer(recorder.build(sourceWithHeaders("2")).file) == 2);
+    check(folders.countCached(".o") == 1);
+
+    // The arguments are the user's, and win.
+    recorder.builder->settings.cacheDirectory = folders.cache;
+    recorder.builder->settings.arguments = {"--compile-cache="};
+    check(callAnswer(recorder.build(sourceWithHeaders("3")).file) == 3);
+    check(folders.countCached(".o") == 1);
+};
+
+auto tCancelledCache = test("Build/cancelledBuildsLeaveAUsableCache") = []
+{
+    auto folders = Folders {};
+    auto recorder = Recorder {folders};
+
+    // At different steps, whichever these are on this machine.
+    for (const auto delay: {20, 100, 500, 1'500})
+    {
+        const auto count = (int) recorder.results.size() + 1;
+        recorder.builder->build(sourceWithHeaders("1"));
+        Threads::runEventLoopFor(Time::MS {delay});
+        recorder.builder->cancel();
+        check(recorder.waitForResults(count));
+    }
+
+    check(recorder.results[0].status == BuildStatus::cancelled);
+
+    check(callAnswer(recorder.build(sourceWithHeaders("2")).file) == 2);
+    check(callAnswer(recorder.build(sourceWithHeaders("3")).file) == 3);
+    check(folders.countCached(".pch") == 1);
     check(recorder.output.empty());
 };
 
