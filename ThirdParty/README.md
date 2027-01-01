@@ -11,8 +11,9 @@ VulkanMemoryAllocator or wayland-protocols. Its `licenses` leaves out only `glib
 `linux` and what only the web compiler has.
 
 The web compiler is LLVM, clang and lld and what [its own section](#the-web-compiler)
-lists, and the [web window](#the-web-window) has one too. The `licenses` of each has the
-texts of what it contains.
+lists, and the [web window](#the-web-window) and the
+[page for views](#the-web-page-for-views) have one too. The `licenses` of the web build has
+the texts of what they all contain.
 
 Every text is copied unchanged from the source named here, except the
 `*-notice.txt` files and those of the Wayland protocols: each is the opening comment
@@ -107,6 +108,21 @@ stb. It also has Emscripten's libraries, as above, and:
 | [Dawn's `emdawnwebgpu`](emdawnwebgpu) | 20260423.175430 | BSD 3-Clause; [parts](emdawnwebgpu/webgpu) under Emscripten's licence | <https://dawn.googlesource.com/dawn> |
 
 Emscripten chooses the versions of the last three.
+
+## The web page for views
+
+`WebViewHost.js` and `WebViewHost.wasm` contain eacp and what it needs of the first
+table, without ECode and tree-sitter, and Dawn's [`emdawnwebgpu`](emdawnwebgpu) as above.
+Of Emscripten's own libraries they have whole ones, [libunwind](LLVM/libunwind) included.
+
+`WebView.sysroot` holds unchanged headers:
+
+| Component | Version | Licence | Source |
+| --- | --- | --- | --- |
+| [eacp](eacp), [Miro](Miro), [ea_data_structures](ea_data_structures), [ResEmbed](ResEmbed), [ESIMD](ESIMD) | those of the web window | MIT | as above |
+| [Emscripten](emscripten), its C library made from [musl](emscripten/musl) included | 7.0.0 | MIT or University of Illinois/NCSA; musl is MIT | as above |
+| [libc++](LLVM/libcxx), [libc++abi](LLVM/libcxxabi), [libunwind](LLVM/libunwind) | Emscripten's copies | as above | same |
+| [wasi-libc](wasi-libc)'s `wasi/api.h` | Emscripten's copy, from 2c2fc9a2 | as above | same |
 
 [llvm]: https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8
 [wasi-sdk]: https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34

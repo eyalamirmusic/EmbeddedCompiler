@@ -470,7 +470,8 @@ jobs:
           key: downloads-web-${{ hashFiles('CMake/FindLLVMProject.cmake', 'CMake/WebSysroot.cmake') }}
 
       # The libraries that eacp takes from Emscripten's ports, which em++ downloads and
-      # builds when they are first used. Emscripten's version decides theirs.
+      # builds when they are first used. Emscripten's version decides theirs. In pic are
+      # those of the page for views, with Emscripten's own libraries built for it.
       - name: Restore the Emscripten ports
         id: ports
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -481,6 +482,7 @@ jobs:
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libfreetype*
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libharfbuzz*
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libz.a
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/pic
           key: emscripten-ports-${{ env.EMSCRIPTEN_VERSION }}
 
       - name: Restore the compiler cache
@@ -533,6 +535,7 @@ jobs:
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libfreetype*
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libharfbuzz*
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libz.a
+            ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/pic
           key: ${{ steps.ports.outputs.cache-primary-key }}
 
       - name: Check the compiler cache

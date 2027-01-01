@@ -44,6 +44,18 @@ if (EMSCRIPTEN)
 
     add_subdirectory(Lib/EmbeddedCompiler/Build)
     add_subdirectory(Lib/EmbeddedCompiler/Window)
+
+    option(EMBEDDED_COMPILER_WEB_VIEW_HOST
+            "Build the pages that show views compiled in the browser" ON)
+
+    if (EMBEDDED_COMPILER_WEB_VIEW_HOST)
+        add_subdirectory(Apps/WebViewHost)
+        add_subdirectory(Apps/WebViewDemo)
+        add_subdirectory(Tests/WebViewHost)
+        add_subdirectory(Tests/WebViewDemo)
+    endif ()
+
+    # Publishes the pages above with its own.
     add_subdirectory(Apps/WebWindow)
     add_subdirectory(Tests/WebWindow)
     return()

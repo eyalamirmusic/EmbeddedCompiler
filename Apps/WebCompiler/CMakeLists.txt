@@ -28,7 +28,7 @@ set_property(TARGET WebCompiler APPEND PROPERTY
 
 embedded_compiler_package_web_sysroot(WebCompiler)
 
-# Also those of Apps/WebWindow, which is built into the same folder.
+# Also those of Apps/WebWindow and Apps/WebViewHost, which are built into the same folder.
 embedded_compiler_stage_licenses(WebCompiler
         DejaVu
         eacp

@@ -13,7 +13,7 @@ const types = {
 };
 
 // Returns the address, which ends with a slash, and functions to stop the server and to
-// remove the files of this build, all but index.html, or put them back.
+// remove the files of this build, all but the pages, or put them back.
 async function startStaticServer(folder)
 {
     const prefix = '/EmbeddedCompiler/';
@@ -22,9 +22,10 @@ async function startStaticServer(folder)
     const server = http.createServer((request, response) =>
     {
         const {pathname} = new URL(request.url, 'http://localhost');
-        const name = pathname === prefix ? 'index.html' : pathname.slice(prefix.length);
+        const isPage = pathname.endsWith('/');
+        const name = pathname.slice(prefix.length) + (isPage ? 'index.html' : '');
         const file = path.join(folder, name);
-        const isServed = pathname.startsWith(prefix) && (hasFiles || name === 'index.html')
+        const isServed = pathname.startsWith(prefix) && (hasFiles || isPage)
                          && fs.statSync(file, {throwIfNoEntry: false})?.isFile();
 
         if (!isServed)

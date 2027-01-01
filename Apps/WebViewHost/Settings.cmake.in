@@ -1,0 +1,18 @@
+# The initial cache of the CMake build of Module, made with Emscripten @EMSCRIPTEN_VERSION@.
+
+# eacp turns link-time optimisation on for the Release configuration alone. A main module
+# exports what its objects define, so these must not be bitcode.
+set(CMAKE_BUILD_TYPE MinSizeRel CACHE STRING "")
+set(CMAKE_C_FLAGS_MINSIZEREL "-O2 -DNDEBUG" CACHE STRING "")
+set(CMAKE_CXX_FLAGS_MINSIZEREL "-O2 -DNDEBUG" CACHE STRING "")
+set(CMAKE_EXE_LINKER_FLAGS_MINSIZEREL "-O2" CACHE STRING "")
+
+set(CMAKE_C_COMPILER_LAUNCHER "@CMAKE_C_COMPILER_LAUNCHER@" CACHE STRING "")
+set(CMAKE_CXX_COMPILER_LAUNCHER "@CMAKE_CXX_COMPILER_LAUNCHER@" CACHE STRING "")
+set(CMAKE_CROSSCOMPILING_EMULATOR "@CMAKE_CROSSCOMPILING_EMULATOR@" CACHE FILEPATH "")
+
+# A view finds eacp's symbols among the page's exports.
+set(EACP_HIDDEN_VISIBILITY OFF CACHE BOOL "")
+set(EACP_WEB_SINGLE_FILE OFF CACHE BOOL "")
+
+@package_sources@

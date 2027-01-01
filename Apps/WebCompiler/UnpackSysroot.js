@@ -1,15 +1,15 @@
 // Part of WebCompiler.js: createWebCompiler({sysroot}) takes the ArrayBuffer that
-// PackSysroot.cjs made. The files are views of it rather than copies, and read-only, so
-// that any number of instances can take the same one.
-Module['preRun'] = [unpackSysroot].concat(Module['preRun'] ?? []);
+// PackSysroot.cjs made, or an array of several. The files are views of it rather than
+// copies, and read-only, so that any number of instances can take the same one.
+Module['preRun'] = [unpackSysroots].concat(Module['preRun'] ?? []);
 
-function unpackSysroot()
+function unpackSysroots()
 {
-    const sysroot = Module['sysroot'];
+    [Module['sysroot'] ?? []].flat().forEach(unpackSysroot);
+}
 
-    if (!sysroot)
-        return;
-
+function unpackSysroot(sysroot)
+{
     const indexSize = new DataView(sysroot).getUint32(0, true);
     const index = new TextDecoder().decode(new Uint8Array(sysroot, 4, indexSize));
     let offset = 4 + indexSize;

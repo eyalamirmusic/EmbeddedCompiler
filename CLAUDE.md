@@ -56,11 +56,19 @@ ctest --test-dir build --output-on-failure
 Apps/EmbeddedCompiler/       the executable; stages what ships with it
 Apps/WebWindow/              the window as a WebAssembly module of its own, built into the
                              folder of WebCompiler, from where its page loads the compiler;
-                             these two are all that a configure with Emscripten builds
+                             with the three other Web* apps this is all that a configure
+                             with Emscripten builds
+Apps/WebViewHost/            a page for a frame that shows an eacp View compiled in the
+                             browser. Module/ is a CMake project of its own, with other
+                             options and its own eacp; it also packs the headers and writes
+                             the arguments for compiling a View. Page/LiveView.js compiles
+                             a source and shows its View in place of the last one
+Apps/WebViewDemo/            ViewDemo in a browser, in WebSite's folder views: an eacp window
+                             with the editor, and LiveView.js's element over it
 Apps/WebCompiler/            the compiler as a WebAssembly module, without eacp (README.md)
   Page/                      a page that compiles and runs a program in the browser
   WasmJob/                   runs a WebAssembly module in a worker; knows nothing of the
-                             compiler. Only Page/ uses it: the window has eacp's
+                             compiler. Page/ and LiveView.js use it: the window has eacp's
 Apps/ReloadDemo/             source editor and status panel that PluginDemo and ViewDemo share
 Lib/EmbeddedCompiler/
   CommandLine/               subcommands, --version and --help

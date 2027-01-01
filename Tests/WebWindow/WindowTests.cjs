@@ -9,6 +9,7 @@ const test = require('node:test');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {Browser, waitFor} = require('../WebCompiler/Browser.cjs');
 const {slowSource} = require('../WebCompiler/SlowSource.cjs');
+const {createInput, modifiers} = require('./Input.cjs');
 const {startStaticServer} = require('./StaticServer.cjs');
 
 const [chrome, page, screenshot] = process.argv.slice(2);
@@ -26,12 +27,12 @@ const webGpuOptions = [
             : []),
 ];
 
-const modifiers = {none: 0, control: 2, command: 4, shift: 8};
-const virtualKeys = {Backspace: 8, Enter: 13, End: 35, Home: 36, ArrowLeft: 37};
-
 let server = null;
 let browser = null;
 let address = page;
+
+const {click, press, pressWithControl, type, setClipboard, copy, copyAll} =
+    createInput(() => browser);
 
 const getPageOutput = () =>
     browser.evaluate('document.getElementById("output").textContent');
@@ -55,52 +56,6 @@ async function getAreas()
         source: {x: left + width * 0.6, y: (sourceTop + logTop) / 2},
         log: {x: left + width * 0.6, y: (logTop + top + height) / 2},
     };
-}
-
-async function click({x, y})
-{
-    const button = {x, y, button: 'left', clickCount: 1};
-    await browser.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y});
-    await browser.send('Input.dispatchMouseEvent', {type: 'mousePressed', ...button});
-    await browser.send('Input.dispatchMouseEvent', {type: 'mouseReleased', ...button});
-}
-
-async function press(code, {held = modifiers.none, text} = {})
-{
-    const key = text ?? code.replace(/^Key/, '').toLowerCase();
-    const event = {
-        code,
-        key: text === '\r' ? 'Enter' : key,
-        modifiers: held,
-        windowsVirtualKeyCode: virtualKeys[code] ?? key.toUpperCase().charCodeAt(0),
-    };
-
-    await browser.send('Input.dispatchKeyEvent', {type: 'keyDown', text, ...event});
-    await browser.send('Input.dispatchKeyEvent', {type: 'keyUp', ...event});
-}
-
-const pressWithControl = code => press(code, {held: modifiers.control});
-
-async function type(text)
-{
-    for (const character of text)
-        await press(`Key${character.toUpperCase()}`, {text: character});
-}
-
-const setClipboard = text =>
-    browser.evaluate(`navigator.clipboard.writeText(${JSON.stringify(text)})`);
-
-async function copy()
-{
-    await setClipboard('nothing was copied');
-    await pressWithControl('KeyC');
-    return browser.evaluate('navigator.clipboard.readText()');
-}
-
-async function copyAll()
-{
-    await pressWithControl('KeyA');
-    return copy();
 }
 
 async function replaceAll(text)

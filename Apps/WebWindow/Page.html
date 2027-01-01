@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="@EACP_WEB_PAGE_DESCRIPTION@">
-<title>EmbeddedCompiler</title>
+<title>@PAGE_TITLE@</title>
 <link rel="icon" href="data:,">
 <style>
   :root { color-scheme: dark; }
@@ -55,6 +55,7 @@ updated: reload it.</p>
 <div id="stage"><canvas id="canvas"></canvas></div>
 <pre id="output"></pre>
 <footer>
+  @PAGE_LINKS@
   <a href="https://github.com/eyalamirmusic/EmbeddedCompiler">Source code</a>
   <a href="Licenses.html">Licences</a>
 </footer>
@@ -72,6 +73,7 @@ updated: reload it.</p>
       document.getElementById('updated').hidden = false;
   }, true);
 </script>
+@PAGE_SCRIPTS@
 <script src="eacp-app.js"></script>
 </body>
 </html>

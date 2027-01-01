@@ -115,8 +115,9 @@ crashes or never returns takes the app with it. The app reads the plugin's sourc
 EmbeddedCompiler from the folders it was built with, so this is for development and
 not for an app you ship.
 
-`Apps/ViewDemo` does the same for an eacp `View`, and runs on macOS only. Its window has
-the source, `Views.cpp`, beside the view that the source makes. Saving compiles it and
+`Apps/ViewDemo` does the same for an eacp `View`, and runs on macOS only;
+[a page](https://eyalamirmusic.github.io/EmbeddedCompiler/views/) has it
+[in a browser](#views-on-the-web). Its window has the source, `Views.cpp`, beside the view that the source makes. Saving compiles it and
 puts a new view in place of the old one. An error is shown below the last view that
 worked.
 
@@ -325,10 +326,11 @@ node Apps/WebCompiler/Serve.cjs build-web/Apps/WebCompiler
 - Each compilation and each program runs in a worker of its own, which Stop or Cancel ends.
 - `ctest` tests both pages if `google-chrome` or `chromium` is installed.
 
-The build also makes `build-web/WebSite`, the window alone as a folder for any web server,
-below any address. CI tests it, and after each push to `main` publishes it at
-https://eyalamirmusic.github.io/EmbeddedCompiler/. Its files are in a folder named after
-their hash, so that a page never mixes two builds. A page that was open during an update
+The build also makes `build-web/WebSite`, the window without the plain page as a folder for
+any web server, below any address. CI tests it, and after each push to `main` publishes it at
+https://eyalamirmusic.github.io/EmbeddedCompiler/. The demo described below is in its folder
+`views`, and uses the same copy of the compiler. The files are in a folder named after their
+hash, so that a page never mixes two builds. A page that was open during an update
 asks to be reloaded once it needs a file that is gone.
 
 The window needs WebGPU. Its shortcuts take Ctrl and Command alike. Click into the editor
@@ -343,6 +345,44 @@ before you type.
 In the plain page programs get their input when they start, and have neither files nor
 `sleep`. Its workers and the functions of WASI are in `Apps/WebCompiler/WasmJob`, which
 knows nothing of the compiler; `WasmJob.js` describes how to use it.
+
+#### Views on the web
+
+`WebViewDemo.html`, published at https://eyalamirmusic.github.io/EmbeddedCompiler/views/, is
+`Apps/ViewDemo` in a browser: an editor with `Views.cpp`, and beside it the `View` that the
+source makes. Ctrl+S, Cmd+S or Build compiles the text and puts a new `View` in place of the
+old one. An error is shown below the last `View` that worked.
+
+- The browser needs WebGPU. The first visit downloads about 30 MB from a server that compresses
+  all files with gzip, and the browser keeps the compiler. A build after the first takes
+  about a second.
+- The new `View` starts afresh: nothing of the old one's state is kept. Your text is not
+  stored, and is gone when the page is reloaded.
+- A `View` has eacp's Core, Graphics and GPU, but no text and no widgets. eacp does not call
+  `View::paint()` on the web, so a `GPUView` is drawn and a `View` that only paints is not.
+- A `View` that crashes stands still until the next build. One with an endless loop freezes
+  the whole page.
+
+The build makes what a page of your own needs to do this, in the same folder and in
+`WebSite`. `-DEMBEDDED_COMPILER_WEB_VIEW_HOST=OFF` leaves this and the demo out.
+
+- `LiveView.js` does all of it for a page: given a source and an element, it compiles in
+  workers and shows the `View` in a frame, and keeps the last one while a source has errors.
+  Its first build also compiles the `#include`s that the source starts with, for the
+  builds after it: as long as those stay the same, only the rest is compiled.
+- `WebViewHost.html` is a page for a frame, with eacp's Core, Graphics and GPU and an empty
+  window. It shows the `View` of a WebAssembly side module; `HostPage.js` describes the
+  messages.
+- `WebView.sysroot` has the headers of these libraries, their dependencies and
+  Emscripten's C and C++ libraries. Give it to the compiler with its own:
+  `createWebCompiler({sysroot: [sysroot, viewSysroot]})`. Its files are then in
+  `/EmbeddedCompiler/view`.
+- `WebViewArguments.json` has the compiler's arguments as the arrays `compile` and `link`.
+  Append the input, `-o` and the output. `Tests/WebViewHost/ViewCompiler.cjs` does this.
+- `WebView.json` has the size and hash of the other files, as `WebCompiler.json` does.
+
+The source lists its factory with `EACP_RELOADABLE()`, as `Apps/ViewDemo/Views.cpp` does.
+A side module fits only the page of its own build.
 
 ### Downloads
 
