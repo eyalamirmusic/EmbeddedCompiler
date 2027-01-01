@@ -367,7 +367,7 @@ test('links to the window, which links back', async () =>
             `[...document.links].find(link => link.textContent === '${text}').href`);
         await page.browser.send('Page.navigate', {url});
         await waitFor(() => page.evaluate(
-            'document.readyState === "complete" && document.links.length === 3'), 'the page');
+            'document.readyState === "complete" && document.links.length === 4'), 'the page');
         return url;
     };
 

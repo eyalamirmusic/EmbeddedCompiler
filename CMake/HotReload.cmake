@@ -65,11 +65,18 @@ endfunction()
 # example, can cross between them. The plugin only compiles against the libraries it
 # names, and the host has to link them. Only on macOS so far. It makes every static
 # library in the host's link closure export its symbols, in this whole build directory.
+#
+#   embedded_compiler_add_hot_reload(MyApp MyPlugin HOST_EACP)
+#
+# With HOST_EACP the SOURCES can be left out. The host then names them while it runs, by
+# adding to the arguments and watched files of getPluginSettings(), which has none:
+# EmbeddedCompiler/HotReload/SourceFolder.h does so for a folder that the user picks.
 function(embedded_compiler_add_hot_reload host plugin)
     cmake_parse_arguments(PARSE_ARGV 2 ARG "EACP;HOST_EACP" "" "SOURCES")
 
-    if (NOT ARG_SOURCES)
-        message(FATAL_ERROR "embedded_compiler_add_hot_reload: ${plugin} needs SOURCES")
+    if (NOT ARG_SOURCES AND NOT ARG_HOST_EACP)
+        message(FATAL_ERROR "embedded_compiler_add_hot_reload: ${plugin} needs SOURCES, "
+                "which only HOST_EACP can do without")
     endif ()
 
     if (ARG_HOST_EACP AND NOT APPLE)

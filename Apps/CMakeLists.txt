@@ -6,4 +6,5 @@ add_subdirectory(PluginDemo)
 
 if (APPLE)
     add_subdirectory(ViewDemo)
+    add_subdirectory(DirectoryDemo)
 endif ()

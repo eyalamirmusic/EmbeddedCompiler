@@ -1,5 +1,7 @@
 #include "ViewPane.h"
 
+#include <Miro/Reflect.h>
+
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
@@ -18,8 +20,8 @@ EM_JS(void, openViewPane, (), {
     });
 });
 
-EM_JS(void, showInViewPane, (const char* source), {
-    viewPane.show(UTF8ToString(source));
+EM_JS(void, showInViewPane, (const char* files), {
+    viewPane.show(JSON.parse(UTF8ToString(files)));
 });
 
 EM_JS(void, cancelInViewPane, (), { viewPane.cancel(); });
@@ -48,9 +50,9 @@ ViewPane::~ViewPane()
     current = nullptr;
 }
 
-void ViewPane::show(const std::string& source)
+void ViewPane::show(const SourceFiles& files)
 {
-    showInViewPane(source.c_str());
+    showInViewPane(Miro::toJSONString(files).c_str());
 }
 
 void ViewPane::cancel()

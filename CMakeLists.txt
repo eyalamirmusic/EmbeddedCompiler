@@ -51,8 +51,10 @@ if (EMSCRIPTEN)
     if (EMBEDDED_COMPILER_WEB_VIEW_HOST)
         add_subdirectory(Apps/WebViewHost)
         add_subdirectory(Apps/WebViewDemo)
+        add_subdirectory(Apps/WebDirectoryDemo)
         add_subdirectory(Tests/WebViewHost)
         add_subdirectory(Tests/WebViewDemo)
+        add_subdirectory(Tests/WebDirectoryDemo)
     endif ()
 
     # Publishes the pages above with its own.

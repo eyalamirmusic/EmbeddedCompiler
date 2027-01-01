@@ -24,6 +24,7 @@ if (EMBEDDED_COMPILER_CHROME)
             "${CMAKE_CURRENT_SOURCE_DIR}/LiveViewTests.cjs"
             "${EMBEDDED_COMPILER_CHROME}"
             "${CMAKE_BINARY_DIR}/WebSite"
-            "${EmbeddedCompiler_SOURCE_DIR}/Apps/ViewDemo/Views.cpp")
+            "${EmbeddedCompiler_SOURCE_DIR}/Apps/ViewDemo/Views.cpp"
+            "${EmbeddedCompiler_SOURCE_DIR}/Apps/DirectoryDemo/Sample")
     set_tests_properties(WebLiveView PROPERTIES TIMEOUT 600)
 endif ()

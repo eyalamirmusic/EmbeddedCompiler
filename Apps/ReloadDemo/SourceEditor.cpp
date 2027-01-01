@@ -4,6 +4,40 @@ namespace ReloadDemo
 {
 using namespace eacp;
 
+namespace
+{
+#if defined(__APPLE__)
+const auto saveKeys = std::string {"Cmd+S"};
+#else
+const auto saveKeys = std::string {"Ctrl+S"};
+#endif
+} // namespace
+
+std::string describe(SourceEditor::State state)
+{
+    using State = SourceEditor::State;
+
+    switch (state)
+    {
+        case State::saved:
+            return "Edit the plugin and press " + saveKeys + " to save";
+
+        case State::unsaved:
+            return "Unsaved changes: press " + saveKeys + " to save";
+
+        case State::changedOnDisk:
+            return "The file changed on disk: " + saveKeys + " overwrites it";
+
+        case State::saveFailed:
+            return "Could not save: your changes are only here";
+
+        case State::notOpened:
+            return "Could not open the file";
+    }
+
+    return {};
+}
+
 SourceEditor::SourceEditor(const FilePath& fileToEdit)
     : path(fileToEdit)
     , watcher({path}, [this](const auto&) { readChangesOnDisk(); })

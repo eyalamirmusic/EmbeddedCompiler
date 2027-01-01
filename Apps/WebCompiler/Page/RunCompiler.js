@@ -1,10 +1,26 @@
+// Has the input files and nothing else, so that they can have any name.
+const folder = '/Files';
+
+// Throws for a path that is not one of a file in the folder.
+export function checkPath(path)
+{
+    const isInside = path !== '' && !path.startsWith('/') && !path.split('/').includes('..');
+
+    if (!isInside)
+        throw new Error(`"${path}" is not the path of a file in the folder`);
+}
+
 // Runs WebCompiler.js in the worker that calls this, which must not be a module: only
 // other workers can load WebCompiler.js, which is not one either.
 //
 // script is the address of WebCompiler.js and sysroot an ArrayBuffer. files has pairs of a
-// path and the content, and the files that are returned are a Map of the same.
+// path and the content, and the files that are returned are a Map of the same. The paths
+// are relative to the folder that the compiler runs in, and can have folders of their own.
 export async function runCompiler({module, args, files, outputs, script, sysroot, write})
 {
+    for (const [path] of files)
+        checkPath(path);
+
     importScripts(script);
 
     const compiler = await createWebCompiler({
@@ -20,8 +36,15 @@ export async function runCompiler({module, args, files, outputs, script, sysroot
     });
     const {FS} = compiler;
 
+    FS.mkdirTree(folder);
+    FS.chdir(folder);
+
     for (const [path, content] of files)
-        FS.writeFile(path, content);
+    {
+        const file = `${folder}/${path}`;
+        FS.mkdirTree(file.slice(0, file.lastIndexOf('/')));
+        FS.writeFile(file, content);
+    }
 
     // The compiler's own name is not an argument here.
     const exitCode = compiler.callMain(args.slice(1));

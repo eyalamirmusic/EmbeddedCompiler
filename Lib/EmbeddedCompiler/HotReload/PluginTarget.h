@@ -8,7 +8,8 @@
 
 namespace EmbeddedCompiler
 {
-// The plugin that embedded_compiler_add_hot_reload() gave this target.
+// The plugin that embedded_compiler_add_hot_reload() gave this target. When CMake names no
+// sources, they have to be added before these can be compiled.
 inline PluginSettings getPluginSettings()
 {
     return {.compiler = EMBEDDED_COMPILER_PLUGIN_COMPILER,

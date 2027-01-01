@@ -49,7 +49,7 @@ globalThis.viewPane = (() =>
             });
         },
 
-        show: source => run(live => live.show(source)),
+        show: files => run(live => live.showFiles(files)),
         cancel: () => run(live => live.cancel()),
 
         // In CSS pixels, which are the window's points.

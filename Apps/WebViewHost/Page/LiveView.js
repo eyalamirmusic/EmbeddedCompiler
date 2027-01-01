@@ -4,10 +4,15 @@
 //     view.show(source);
 //     view.show(changedSource);
 //
+// The source can also be several files, of a folder that the #includes start from:
+//
+//     view.showFiles({'Flower.cpp': source, 'Shared/Palette.h': header});
+//
 // The View that was shown last stays, and runs on, until the next one is in its window.
 
 import {loadCompiler} from './Downloads.js';
-import {getIncludes} from './Includes.js';
+import {splitIncludes} from './Includes.js';
+import {checkPath} from './RunCompiler.js';
 import {startWasmJob} from './WasmJob/WasmJob.js';
 
 const updatedAdvice = 'The site may have been updated: copy your source and reload the page.';
@@ -16,6 +21,12 @@ const updatedAdvice = 'The site may have been updated: copy your source and relo
 // while the page is in the background.
 const drawingTime = 250;
 
+// Each compiler at work has its own copy of all headers in memory.
+const maxCompilers = Math.min(4, navigator.hardwareConcurrency ?? 1);
+
+// Beside the source whose #includes it has, as "these" are looked for there first.
+const includesName = 'LiveView.includes.h';
+
 export class LiveView
 {
     #container;
@@ -23,6 +34,8 @@ export class LiveView
     #onSave;
     #files = null;
     #precompiled = null;
+    #shared = new Map();
+    #objects = new Map();
     #build = null;
     #shown = null;
     #isClosed = false;
@@ -49,14 +62,22 @@ export class LiveView
     }
 
     // Takes the place of a show() that has not ended, which then reports nothing more.
-    async show(source)
+    show(source) { return this.showFiles({'View.cpp': source}); }
+
+    // show() for an object of the text for each path, which is relative to the folder and
+    // has / between names. All .cpp, .cc and .cxx files are compiled and make one View, so
+    // one of them has EACP_RELOADABLE. The others are there to be included.
+    //
+    // Compiles only the sources that changed since the last call, or all of them if another
+    // file did.
+    async showFiles(sources)
     {
         if (this.#isClosed)
             return;
 
         this.#dropBuild();
 
-        const build = {job: null, frame: null, module: null, output: ''};
+        const build = {jobs: new Set(), frame: null, module: null, output: ''};
         this.#build = build;
 
         try
@@ -67,7 +88,7 @@ export class LiveView
                 return;
 
             this.#report(build, 'building');
-            const module = await this.#compile(build, files, source);
+            const module = await this.#makeModule(build, files, sources);
 
             if (module && this.#build === build)
                 this.#open(build, module);
@@ -79,7 +100,8 @@ export class LiveView
     }
 
     // Ends a show() that has not ended, which then reports nothing more. The View that was
-    // shown last stays. What the next builds can use goes on: the download and the headers.
+    // shown last stays. What the next builds can use stays or goes on: the download, the
+    // headers and the sources that have been compiled.
     cancel() { this.#dropBuild(); }
 
     // Ends the builds and removes the View. Nothing is reported after it.
@@ -87,8 +109,7 @@ export class LiveView
     {
         this.#isClosed = true;
         this.#dropBuild();
-        this.#precompiled?.job.terminate();
-        this.#precompiled = null;
+        this.#forgetCompiled();
         this.#shown?.remove();
         this.#shown = null;
         this.#files = null;
@@ -115,8 +136,15 @@ export class LiveView
     {
         const build = this.#build;
         this.#build = null;
-        build?.job?.terminate();
+        build?.jobs.forEach(job => job.terminate());
         build?.frame?.remove();
+    }
+
+    #forgetCompiled()
+    {
+        this.#precompiled?.job.terminate();
+        this.#precompiled = null;
+        this.#objects.clear();
     }
 
     // Any number of builds wait for the same download.
@@ -134,60 +162,169 @@ export class LiveView
     }
 
     // Returns the side module, or nothing after reporting why there is none.
-    async #compile(build, files, source)
+    async #makeModule(build, files, sources)
     {
-        const inputs = {'View.cpp': source};
-        const args = [...files.arguments.compile];
-        const includes = getIncludes(source);
-        const header = await this.#precompile(files, includes);
+        Object.keys(sources).forEach(checkPath);
+        const paths = Object.keys(sources).filter(isSource).sort();
+
+        if (paths.length === 0)
+        {
+            this.#end(build, 'compileError', 'There are no .cpp, .cc or .cxx files.');
+            return null;
+        }
+
+        this.#forgetChanged(sources);
+        const errors = await this.#compileSources(
+            build, files, sources, paths.filter(path => !this.#objects.has(path)));
+
+        if (this.#build !== build)
+            return null;
+
+        const getOutput = results =>
+            paths.map(path => results.get(path)?.output ?? '').join('');
+
+        if (errors.size > 0)
+        {
+            this.#end(build, 'compileError', getOutput(errors));
+            return null;
+        }
+
+        build.output = getOutput(this.#objects);
+        return this.#link(build, files, paths);
+    }
+
+    // A file that is not compiled itself can be included by any other.
+    #forgetChanged(sources)
+    {
+        const shared = getShared(sources);
+
+        if (!isSameMap(shared, this.#shared))
+        {
+            this.#forgetCompiled();
+            this.#shared = shared;
+        }
+
+        for (const [path, {source}] of this.#objects)
+            if (sources[path] !== source)
+                this.#objects.delete(path);
+    }
+
+    // Returns the results of those that have errors. The others are kept, also when a newer
+    // build ends this one.
+    async #compileSources(build, files, sources, paths)
+    {
+        const errors = new Map();
+        const waiting = [...paths];
+
+        const compileWaiting = async () =>
+        {
+            while (waiting.length > 0 && this.#build === build)
+            {
+                const path = waiting.shift();
+                const result = await this.#compile(
+                    build, files, sources, path, paths.length === 1);
+
+                if (result?.file)
+                    this.#objects.set(path, {...result, source: sources[path]});
+                else if (result)
+                    errors.set(path, result);
+            }
+        };
+
+        await Promise.all(Array.from({length: maxCompilers}, compileWaiting));
+        return errors;
+    }
+
+    async #compile(build, files, sources, path, isOnlyOne)
+    {
+        const inputs = {...sources};
+        const args = [...files.arguments.compile, '-I.'];
+        const {includes, rest} = splitIncludes(sources[path]);
+        const header = await this.#precompile(files, sources, path, includes, isOnlyOne);
 
         if (header)
         {
-            // clang looks for the source of a precompiled header as well.
-            inputs['Includes.h'] = includes;
-            inputs['Includes.pch'] = header;
-            args.push('-include-pch', 'Includes.pch');
+            // clang looks for the source of a precompiled header as well. The source itself
+            // no longer has the #includes, as not every header can be included twice.
+            const name = getFolder(path) + includesName;
+            inputs[path] = rest;
+            inputs[name] = includes;
+            inputs[`${name}.pch`] = header;
+            args.push('-include-pch', `${name}.pch`);
         }
 
-        const object = await this.#run(
-            build, files, [...args, 'View.cpp', '-o', 'View.o'], inputs, 'View.o');
+        // Without the folder the name could be taken for an option.
+        const input = /^[-@]/.test(path) ? `./${path}` : path;
+        const output = getObjectName(path);
 
-        return object && this.#run(
+        return this.#run(build, files, [...args, input, '-o', `./${output}`], inputs, output,
+                         `${path}: `);
+    }
+
+    async #link(build, files, paths)
+    {
+        const objects = paths.map(path => [getObjectName(path), this.#objects.get(path).file]);
+        const names = objects.map(([name]) => /^[-@]/.test(name) ? `./${name}` : name);
+        const result = await this.#run(
             build, {...files, sysroot: []},
-            [...files.arguments.link, 'View.o', '-o', 'View.wasm'],
-            {'View.o': object}, 'View.wasm');
+            [...files.arguments.link, ...names, '-o', 'View.wasm'],
+            Object.fromEntries(objects), 'View.wasm');
+
+        if (!result)
+            return null;
+
+        build.output += result.output;
+
+        if (!result.file)
+            this.#end(build, 'compileError', build.output);
+
+        return result.file;
     }
 
     // Most of the time goes into the headers, and they seldom change: the #includes that
     // the source starts with are compiled once. Returns nothing for a source without any
     // and for those that do not compile, which is then up to the source to report.
     //
+    // This takes longer than compiling the source once and the result is large, so there is
+    // only one: of the source that was last compiled alone, which is the one being edited.
+    //
     // A later build for the same #includes waits for this, and only others end it.
-    #precompile(files, includes)
+    #precompile(files, sources, path, includes, isOnlyOne)
     {
         if (this.#isClosed || includes === '')
             return null;
 
-        if (this.#precompiled?.includes !== includes)
+        const key = getFolder(path) + includesName + includes;
+
+        if (this.#precompiled?.key !== key)
         {
+            if (!isOnlyOne)
+                return null;
+
             this.#precompiled?.job.terminate();
-            this.#precompiled = startPrecompiling(files, includes);
+            this.#precompiled = {key, ...startPrecompiling(files, sources, path, includes)};
         }
 
         return this.#precompiled.result;
     }
 
-    async #run(build, files, args, inputs, output)
+    // Returns what the compiler wrote, and the file if it made one. Returns nothing if the
+    // build has ended, as it does when the compiler crashes.
+    async #run(build, files, args, inputs, name, crashPrefix = '')
     {
         if (this.#build !== build)
             return null;
 
-        build.job = startCompiler(
-            files, args, inputs, output, text => build.output += text);
-        const result = await build.job.result;
+        let output = '';
+        const job = startCompiler(files, args, inputs, name, text => output += text);
+        build.jobs.add(job);
+        const result = await job.result;
+        build.jobs.delete(job);
 
         if (this.#build !== build || result.status === 'terminated')
             return null;
+
+        output = withoutDots(output);
 
         if (result.status === 'crashed')
         {
@@ -196,19 +333,11 @@ export class LiveView
                   + 'templates too deeply.'
                 : `The compiler crashed: ${result.message}`;
 
-            this.#end(build, 'loadError', `${build.output}${reason}`);
+            this.#end(build, 'loadError', `${output}${crashPrefix}${reason}`);
             return null;
         }
 
-        const file = result.files[output];
-
-        if (result.exitCode !== 0 || !file)
-        {
-            this.#end(build, 'compileError', build.output);
-            return null;
-        }
-
-        return file;
+        return {output, file: result.exitCode === 0 ? result.files[name] : undefined};
     }
 
     // The new frame has its full size and is drawn, as a View needs both to start, but is
@@ -333,22 +462,52 @@ function startCompiler({module, script, sysroot}, args, files, output, onOutput)
 }
 
 // The instance of the compiler that uses the header has files of other times.
-function startPrecompiling(files, includes)
+function startPrecompiling(files, sources, path, includes)
 {
+    const name = getFolder(path) + includesName;
+    const made = `${name}.pch`;
+    let output = '';
+
     const job = startCompiler(
         files,
-        [...files.arguments.compile, '-fpch-instantiate-templates',
-         '-Xclang', '-fno-pch-timestamp', '-x', 'c++-header', 'Includes.h',
-         '-o', 'Includes.pch'],
-        {'Includes.h': includes}, 'Includes.pch');
+        [...files.arguments.compile, '-I.', '-fpch-instantiate-templates',
+         '-Xclang', '-fno-pch-timestamp', '-x', 'c++-header', `./${name}`, '-o', `./${made}`],
+        {...sources, [name]: includes}, made, text => output += text);
+
+    // Warnings in the user's own headers would be seen only this once. Without the result
+    // every build has them.
+    const canUse = () => output === '' || Object.keys(sources).length === 1;
 
     return {
-        includes,
         job,
         result: job.result.then(
-            ({exitCode, files: made}) => exitCode === 0 ? made['Includes.pch'] : null),
+            result => result.exitCode === 0 && canUse() ? result.files[made] : null),
     };
 }
+
+const isSource = path => /\.(cpp|cc|cxx)$/i.test(path);
+const getFolder = path => path.slice(0, path.lastIndexOf('/') + 1);
+
+// Has all of the source's name: the linker's errors show it, and it is not that of another.
+const getObjectName = path => `${path}.o`;
+
+// What a change to compiles all again: the files that are not sources, and those too once
+// any file includes one.
+function getShared(sources)
+{
+    const includesSource = /^[ \t]*#[ \t]*include[ \t]*[<"][^>"\n]+\.(cpp|cc|cxx)[>"]/im;
+    const areShared = Object.values(sources).some(text => includesSource.test(text));
+
+    return new Map(Object.entries(sources).filter(([path]) => areShared || !isSource(path)));
+}
+
+const isSameMap = (first, second) =>
+    first.size === second.size
+    && [...first].every(([key, value]) => second.has(key) && second.get(key) === value);
+
+// clang writes ./Shared/Palette.h for what it finds from the folder it runs in.
+const withoutDots = output =>
+    output.replace(/^((?:In file included from )?)\.\/(?=.*:\d+:)/gm, '$1');
 
 const waitForDrawing = () => new Promise(resolve =>
 {

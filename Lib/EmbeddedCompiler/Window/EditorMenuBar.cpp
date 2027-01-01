@@ -5,9 +5,15 @@ namespace EmbeddedCompiler
 using namespace eacp;
 
 #if defined(__APPLE__)
-void setEditorMenuBar(const std::string& appName, Graphics::Window& window)
+void setEditorMenuBar(const std::string& appName,
+                      Graphics::Window& window,
+                      const Vector<Graphics::MenuItem>& fileItems)
 {
     auto file = Graphics::Menu {"File"};
+
+    for (const auto& item: fileItems)
+        file.add(item);
+
     file.add(Graphics::MenuItem::withResponderSelector(
         "Close Window", "performClose:", Graphics::commandKey("w")));
 
@@ -18,6 +24,10 @@ void setEditorMenuBar(const std::string& appName, Graphics::Window& window)
     Graphics::setApplicationMenuBar(bar, window);
 }
 #else
-void setEditorMenuBar(const std::string&, Graphics::Window&) {}
+void setEditorMenuBar(const std::string&,
+                      Graphics::Window&,
+                      const Vector<Graphics::MenuItem>&)
+{
+}
 #endif
 } // namespace EmbeddedCompiler

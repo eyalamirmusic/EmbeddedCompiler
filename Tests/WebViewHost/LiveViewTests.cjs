@@ -1,14 +1,19 @@
 // Changes the source of a View on a page in Chrome:
-// LiveViewTests.cjs <chrome> <folder of the site to serve> <Views.cpp>
+// LiveViewTests.cjs <chrome> <folder of the site to serve> <Views.cpp> <folder of a View>
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {SitePage, waitFor} = require('./SitePage.cjs');
 
-const [chrome, site, views] = process.argv.slice(2);
+const [chrome, site, views, sampleFolder] = process.argv.slice(2);
 const demo = fs.readFileSync(views, 'utf8');
+
+const sample = Object.fromEntries(
+    ['Flower.cpp', 'Palette.cpp', 'Shared/Palette.h']
+        .map(name => [name, fs.readFileSync(path.join(sampleFolder, name), 'utf8')]));
 
 const red = [255, 0, 0];
 const green = [0, 255, 0];
@@ -44,7 +49,9 @@ EACP_RELOADABLE(makeView)
 
 let page = null;
 
-const show = source => page.evaluate(`void view.show(${JSON.stringify(source)})`);
+// The source is a string, or an object with the text of each file.
+const show = source => page.evaluate(
+    `void view.${typeof source === 'string' ? 'show' : 'showFiles'}(${JSON.stringify(source)})`);
 const getStates = () => page.evaluate('states');
 const ends = ['shown', 'compileError', 'loadError', 'runtimeError'];
 
@@ -65,9 +72,20 @@ async function waitForEnd()
 
 async function build(source)
 {
-    await page.evaluate('void (states.length = 0)');
+    await page.evaluate('void (states.length = commands.length = 0)');
     await show(source);
     return waitForEnd();
+}
+
+// What the last build() ran the compiler for: the sources that it compiled, in the order of
+// their names, and 'headers' for the #includes of one.
+async function getCompiled()
+{
+    const commands = await page.evaluate('commands');
+    const getInput = args => args.includes('c++-header') ? 'headers' : args.at(-3);
+
+    assert.equal(commands.filter(args => args[1] === 'ld').length <= 1, true);
+    return commands.filter(args => args[1] !== 'ld').map(getInput).sort();
 }
 
 async function checkShows(source, text = '')
@@ -118,6 +136,7 @@ test.before(async () =>
     {
         window.workers = new Set();
         window.states = [];
+        window.commands = [];
 
         window.Worker = class extends Worker
         {
@@ -125,6 +144,12 @@ test.before(async () =>
             {
                 super(...args);
                 workers.add(this);
+            }
+
+            postMessage(message, ...rest)
+            {
+                super.postMessage(message, ...rest);
+                commands.push(message.args);
             }
 
             terminate()
@@ -294,6 +319,155 @@ test('leaves nothing behind after ten changes', async () =>
 
     const first = await page.capture();
     await waitFor(async () => (await page.capture()).data !== first.data, 'the view to move');
+});
+
+test('compiles the headers of a single source once', async () =>
+{
+    await checkShows(withColour(red));
+    await checkShows(withColour(green));
+    assert.deepEqual(await getCompiled(), ['View.cpp']);
+    await waitForColour(green);
+});
+
+// The sample with the colour of its middle.
+const withPalette = ([r, g, b], {before = '', after = ''} = {}) => ({
+    ...sample,
+    'Palette.cpp': `${before}
+#include "Shared/Palette.h"
+eacp::Maths::Vec3 Sample::getColour(float) { return {${r / 255}, ${g / 255}, ${b / 255}}; }
+${after}`,
+});
+
+test('shows a view of several files', async () =>
+{
+    await checkShows(sample);
+    assert.deepEqual(await getCompiled(), ['Flower.cpp', 'Palette.cpp']);
+    await waitFor(async () => (await page.capture()).colours > 50, 'the flower');
+    await checkIsClean();
+});
+
+test('compiles only the source that changed', async () =>
+{
+    await checkShows(withPalette(red));
+    assert.deepEqual(await getCompiled(), ['Palette.cpp', 'headers']);
+    await waitForColour(red);
+
+    await checkShows(withPalette(green));
+    assert.deepEqual(await getCompiled(), ['Palette.cpp']);
+    await waitForColour(green);
+
+    await checkShows(withPalette(green));
+    assert.deepEqual(await getCompiled(), []);
+});
+
+test('compiles all sources when a header changed', async () =>
+{
+    const files = withPalette(green);
+    files['Shared/Palette.h'] = files['Shared/Palette.h'].replace('petals = 7.f', 'petals = 3.f');
+    await checkShows(files);
+    assert.deepEqual(await getCompiled(), ['Flower.cpp', 'Palette.cpp']);
+
+    await checkShows({...files, 'Shared/More.h': ''});
+    assert.deepEqual(await getCompiled(), ['Flower.cpp', 'Palette.cpp']);
+
+    await checkShows(files);
+    assert.deepEqual(await getCompiled(), ['Flower.cpp', 'Palette.cpp']);
+});
+
+test('names the file of an error, and compiles only that again', async () =>
+{
+    const files = withPalette(blue);
+    const text = await checkFails({...files, 'Extra/Broken.cpp': 'int a = missing;\n'},
+                                  'compileError', /^Extra\/Broken\.cpp:1:9: error: /);
+    assert.doesNotMatch(text, /Flower|Palette/);
+    await checkStays(green);
+
+    await checkShows({...files, 'Extra/Broken.cpp': 'int a = 1;\n'});
+    assert.deepEqual(await getCompiled(), ['Extra/Broken.cpp']);
+    await waitForColour(blue);
+
+    await checkShows(files);
+    assert.deepEqual(await getCompiled(), []);
+});
+
+test('reports the errors of all sources', () => checkFails(
+    {'B/Same.cpp': 'int b = missing;', 'A/Same.cpp': 'int a = missing;'},
+    'compileError', /^A\/Same\.cpp:1:9: error: [^]*^B\/Same\.cpp:1:9: error: /m));
+
+test('names the header of an error', () => checkFails(
+    {...sample, 'Shared/Palette.h': 'int a = missing;\n'},
+    'compileError', /^In file included from Flower\.cpp:1:\nShared\/Palette\.h:1:9: error: /m));
+
+test('names the files that define the same', () => checkFails(
+    withPalette(red, {after: 'extern "C" void* eacpReloadableTable() { return nullptr; }'}),
+    'compileError', /duplicate symbol: eacpReloadableTable[^]*Flower\.cpp\.o[^]*Palette\.cpp\.o/));
+
+test('compiles files with the same name in different folders', async () =>
+{
+    const files = {
+        'Palette.cpp': `#include "Shared/Palette.h"
+float getFirst();
+float getSecond();
+eacp::Maths::Vec3 Sample::getColour(float) { return {getFirst(), getSecond(), 0.f}; }`,
+        'First/Part.cpp': '#include "Value.h"\nfloat getFirst() { return value; }',
+        'First/Value.h': 'constexpr auto value = 1.f;',
+        'Second/Part.cpp': '#include "Value.h"\nfloat getSecond() { return value; }',
+        'Second/Value.h': 'constexpr auto value = 0.f;',
+    };
+
+    await checkShows({...sample, ...files});
+    await waitForColour(red);
+
+    // Alone, so with precompiled headers, of which Value.h cannot be included twice.
+    files['Second/Part.cpp'] += '\n';
+    await checkShows({...sample, ...files});
+    assert.deepEqual(await getCompiled(), ['Second/Part.cpp', 'headers']);
+    await waitForColour(red);
+});
+
+test('compiles all sources when one is included and changed', async () =>
+{
+    const files = withPalette(red, {before: '#include "Shared/Values.cpp"'});
+    await checkShows({...files, 'Shared/Values.cpp': 'static int value = 1;'});
+    await checkShows({...files, 'Shared/Values.cpp': 'static int value = 2;'});
+    assert.deepEqual(await getCompiled(), ['Flower.cpp', 'Palette.cpp', 'Shared/Values.cpp']);
+});
+
+test('repeats the warnings of files that did not change', async () =>
+{
+    const files = withPalette(red, {after: '#warning look here'});
+    assert.match((await build(files)).text, /^Palette\.cpp:\d+:2: warning: look here/);
+
+    const state = await build({...files, 'Flower.cpp': `${files['Flower.cpp']}\n`});
+    assert.deepEqual(await getCompiled(), ['Flower.cpp', 'headers']);
+    assert.equal(state.type, 'shown', state.text);
+    assert.match(state.text, /^Palette\.cpp:\d+:2: warning: look here/);
+});
+
+test('reports a folder without sources', () => checkFails(
+    {'Shared/Palette.h': ''}, 'compileError', /^There are no \.cpp, \.cc or \.cxx files\.$/));
+
+test('takes only files in the folder', async () =>
+{
+    for (const name of ['../View.cpp', 'A/../../View.cpp', '/View.cpp'])
+        await checkFails({[name]: ''}, 'loadError', /is not the path of a file in the folder/);
+});
+
+test('shows only the last of several folders', async () =>
+{
+    await page.evaluate('void (states.length = 0)');
+    await show(sample);
+    await sleep(200);
+    await show(withPalette(blue));
+
+    await waitFor(async () =>
+        (await getStates()).some(({type}) => ends.includes(type)), 'the last folder');
+    await sleep(1000);
+
+    const types = (await getStates()).map(({type}) => type);
+    assert.deepEqual(types.filter(type => type !== 'building'), ['shown']);
+    await waitForColour(blue);
+    await checkIsClean();
 });
 
 test('ends all when it is closed', async () =>

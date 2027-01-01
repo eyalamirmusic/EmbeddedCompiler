@@ -8,37 +8,6 @@ namespace
 {
 constexpr auto editorShare = 0.55f;
 
-#if defined(__APPLE__)
-const auto saveKeys = std::string {"Cmd+S"};
-#else
-const auto saveKeys = std::string {"Ctrl+S"};
-#endif
-
-std::string describe(SourceEditor::State state)
-{
-    using State = SourceEditor::State;
-
-    switch (state)
-    {
-        case State::saved:
-            return "Edit the plugin and press " + saveKeys + " to save";
-
-        case State::unsaved:
-            return "Unsaved changes: press " + saveKeys + " to save";
-
-        case State::changedOnDisk:
-            return "The file changed on disk: " + saveKeys + " overwrites it";
-
-        case State::saveFailed:
-            return "Could not save: your changes are only here";
-
-        case State::notOpened:
-            return "Could not open the file";
-    }
-
-    return {};
-}
-
 FilePath getSource(const EmbeddedCompiler::PluginSettings& settings)
 {
     return settings.watchedFiles.empty() ? FilePath {} : settings.watchedFiles[0];

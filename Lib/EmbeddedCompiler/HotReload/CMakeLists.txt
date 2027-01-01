@@ -1,4 +1,7 @@
-add_library(embedded-compiler-hot-reload STATIC ReloadablePlugin.cpp)
+add_library(embedded-compiler-hot-reload STATIC
+        ReloadablePlugin.cpp
+        SourceFolder.cpp
+        SourceFolderRules.cpp)
 
 target_include_directories(embedded-compiler-hot-reload PUBLIC
         "${EmbeddedCompiler_SOURCE_DIR}/Lib")
