@@ -36,6 +36,9 @@ int runCommandLine(const EmbeddedCompiler::Arguments& arguments)
          { return EmbeddedCompiler::Toolchain::runLinker(linkerArguments); }});
     commandLine.addHelp(
         "Options of c++ and cc besides clang's:\n"
+        "  --compile-cache=<folder>\n"
+        "                      Keep results in the folder, for faster repeated\n"
+        "                      compiles\n"
         "  --system-toolchain  Use the machine's C library headers, C++ library and\n"
         "                      GCC in place of the ones beside EmbeddedCompiler\n"
         "                      (no effect on macOS and Windows)\n");

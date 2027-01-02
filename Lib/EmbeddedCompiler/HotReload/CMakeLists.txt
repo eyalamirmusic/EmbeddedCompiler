@@ -7,8 +7,7 @@ target_include_directories(embedded-compiler-hot-reload PUBLIC
         "${EmbeddedCompiler_SOURCE_DIR}/Lib")
 
 target_link_libraries(embedded-compiler-hot-reload
-        PUBLIC eacp-core
-        PRIVATE embedded-compiler-build)
+        PUBLIC eacp-core embedded-compiler-build)
 
 set_default_target_setting(embedded-compiler-hot-reload)
 

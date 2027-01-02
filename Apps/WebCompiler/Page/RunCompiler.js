@@ -16,7 +16,10 @@ export function checkPath(path)
 // script is the address of WebCompiler.js and sysroot an ArrayBuffer. files has pairs of a
 // path and the content, and the files that are returned are a Map of the same. The paths
 // are relative to the folder that the compiler runs in, and can have folders of their own.
-export async function runCompiler({module, args, files, outputs, script, sysroot, write})
+// prepare and collect get the file system before and after the job, and collect returns
+// more files.
+export async function runCompiler({module, args, files, outputs, script, sysroot, write,
+                                   prepare = () => {}, collect = () => []})
 {
     for (const [path] of files)
         checkPath(path);
@@ -46,9 +49,12 @@ export async function runCompiler({module, args, files, outputs, script, sysroot
         FS.writeFile(file, content);
     }
 
+    prepare(FS);
+
     // The compiler's own name is not an argument here.
     const exitCode = compiler.callMain(args.slice(1));
-    const made = outputs.filter(path => FS.analyzePath(path).exists);
+    const made = outputs.filter(path => FS.analyzePath(path).exists)
+                     .map(path => [path, FS.readFile(path)]);
 
-    return {exitCode, files: new Map(made.map(path => [path, FS.readFile(path)]))};
+    return {exitCode, files: new Map([...made, ...collect(FS)])};
 }

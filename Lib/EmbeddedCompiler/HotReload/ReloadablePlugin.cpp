@@ -23,6 +23,7 @@ Processes::ProcessOptions makeCommand(const PluginSettings& settings,
     // Hidden, or macOS would share inline functions between the host, the plugin and
     // the plugin's earlier generations.
     options.arguments = {"c++", "-shared", "-fvisibility=hidden"};
+    addCompileCache(settings.cacheDirectory, options);
 
 #ifdef _WIN32
     // With -g, has a debugger open the copy of the PDB beside the loaded DLL. It would

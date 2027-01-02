@@ -1,5 +1,7 @@
 #pragma once
 
+#include <EmbeddedCompiler/Build/CacheDirectory.h>
+
 #include <eacp/Core/Plugins/HotReloadLoop.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
 
@@ -25,6 +27,10 @@ struct PluginSettings
     // the reason to refuse it.
     eacp::Plugins::ReloadableLibrary::ValidateFunc validate =
         [](const eacp::Plugins::DynamicLibrary&) { return std::string {}; };
+
+    // Keeps the results of compiling, which makes later times faster, also those of
+    // the next start of the app. Empty for none.
+    eacp::FilePath cacheDirectory = getDefaultCacheDirectory();
 };
 
 struct PluginText

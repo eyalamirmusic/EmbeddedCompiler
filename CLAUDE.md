@@ -82,11 +82,17 @@ Apps/DirectoryDemo/          a list of a folder's files, an editor for one and t
 Lib/EmbeddedCompiler/
   CommandLine/               subcommands, --version and --help
   Toolchain/                 clang and lld behind an interface free of LLVM types;
-                             Platform.h is what each system defines in a file of its own
+                             Platform.h is what each system defines in a file of its own.
+                             CompileCache is the folder of --compile-cache; CompileJob has
+                             the keys and records what a compile reads; CachedCompile keeps
+                             object files there, and PrecompiledIncludes what sources
+                             start with, with PrecompiledState for what clang leaves out
   CLibrary/                  finds the C library the process runs with; Linux only
   Build/                     runs the app itself as a child and collects its output; on the
                              web Builder-Web.cpp runs WebCompiler in eacp's WasmJob, with
-                             the *Worker.js beside it, and ProgramRunner what was built
+                             the *Worker.js beside it, and ProgramRunner what was built.
+                             CacheDirectory names the user's folder for --compile-cache,
+                             which the window and plugins use. Tests set one of their own
   Plugin/, HotReload/        a plugin's own header, and the host that compiles and reloads
                              it (CMake/HotReload.cmake; Apps/PluginDemo is the demo).
                              CMake/PluginEacp.cmake: the copy of eacp a plugin links with,

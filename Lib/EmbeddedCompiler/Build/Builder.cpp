@@ -42,6 +42,7 @@ Processes::ProcessOptions makeCommand(const BuildSettings& settings,
     runInside(folder, options);
 
     options.arguments.push_back("c++");
+    addCompileCache(settings.cacheDirectory, options);
 
     for (const auto& argument: settings.arguments)
         options.arguments.push_back(argument);

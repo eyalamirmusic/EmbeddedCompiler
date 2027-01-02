@@ -55,6 +55,9 @@ using BuiltInTool = int (*)(llvm::ArrayRef<const char*> arguments);
 // external program could.
 BuiltInTool findBuiltInTool(const clang::driver::Command& job);
 
+// Whether the app can start itself to do a command again.
+bool canStartProcesses();
+
 // The name lld goes by,from which lldMain() picks one of the drivers.
 const char* getLldName();
 llvm::ArrayRef<lld::DriverDef> getLldDrivers();

@@ -65,6 +65,53 @@ auto tReload = test("HotReload/savingTheSourceReplacesTheText") = []
     check(getMessage(plugin) == "C");
 };
 
+auto tCache = test("HotReload/editedSourceUsesTheCachedHeaders") = []
+{
+    auto folder = PluginFolder {};
+    folder.writeMessage("\"A\"");
+
+    {
+        auto plugin = ReloadablePlugin {folder.settings()};
+        check(waitForGeneration(plugin, 1));
+        check(folder.countCached(".pch") == 1);
+        check(folder.countCached(".o") == 1);
+
+        folder.writeMessage("\"B\"");
+        check(waitForGeneration(plugin, 2));
+        check(getMessage(plugin) == "B");
+        check(folder.countCached(".pch") == 1);
+        check(folder.countCached(".o") == 2);
+    }
+
+    // As after a restart of the app.
+    auto plugin = ReloadablePlugin {folder.settings()};
+    check(waitForGeneration(plugin, 1));
+    check(getMessage(plugin) == "B");
+    check(folder.countCached(".pch") == 1);
+    check(folder.countCached(".o") == 2);
+};
+
+auto tNoCache = test("HotReload/noCacheIsWrittenWithoutAFolder") = []
+{
+    auto folder = PluginFolder {};
+    folder.writeMessage("\"A\"");
+
+    {
+        auto plugin = ReloadablePlugin {folder.settings()};
+        check(waitForGeneration(plugin, 1));
+        check(folder.countCached(".o") == 1);
+    }
+
+    auto settings = folder.settings();
+    settings.cacheDirectory = {};
+    folder.writeMessage("\"B\"");
+
+    auto plugin = ReloadablePlugin {settings};
+    check(waitForGeneration(plugin, 1));
+    check(getMessage(plugin) == "B");
+    check(folder.countCached(".o") == 1);
+};
+
 auto tStates = test("HotReload/everyStateIsAnnounced") = []
 {
     auto folder = PluginFolder {};

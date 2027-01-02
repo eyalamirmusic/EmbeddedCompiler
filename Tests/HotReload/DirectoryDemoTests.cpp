@@ -89,8 +89,15 @@ struct OpenDemo
     }
 
     explicit OpenDemo(const DirectoryDemo::FirstFolder& folder)
-        : view(EmbeddedCompiler::getPluginSettings(), folder)
+        : view(getSettings(), folder)
     {
+    }
+
+    EmbeddedCompiler::PluginSettings getSettings() const
+    {
+        auto settings = EmbeddedCompiler::getPluginSettings();
+        settings.cacheDirectory = cache.path();
+        return settings;
     }
 
     // The sample's view, which has no number.
@@ -164,6 +171,7 @@ struct OpenDemo
 
     void save() { view.editor->dispatchKeyEvent(Keys::shortcut(KeyCode::S)); }
 
+    TemporaryFile cache {};
     DirectoryDemo::EditableFolder view;
 };
 } // namespace

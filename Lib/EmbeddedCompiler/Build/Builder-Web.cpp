@@ -38,6 +38,74 @@ std::optional<Compiler>& getDownloadedCompiler()
     return compiler;
 }
 
+// What the compiler keeps in its cache folder. Each job has a file system of its own, and
+// gets the files that the one before left behind.
+class CompileCache
+{
+public:
+    void addTo(Processes::WasmJobOptions& options) const
+    {
+        if (hasCrashed)
+            return;
+
+        options.arguments.push_back(Strings::concat("--compile-cache=", folder));
+
+        for (const auto& file: files)
+            options.inputFiles.push_back(file);
+    }
+
+    void update(const Vector<Processes::WasmJobFile>& outputFiles)
+    {
+        auto kept = Vector<Processes::WasmJobFile> {};
+
+        for (const auto& file: outputFiles)
+        {
+            if (!file.path.starts_with(folder))
+                continue;
+
+            hasCrashed |= file.path == crashedName;
+
+            if (!file.contents.empty())
+                kept.push_back(file);
+            else if (auto* current = find(file.path))
+                kept.push_back(std::move(*current));
+        }
+
+        files = std::move(kept);
+    }
+
+private:
+    Processes::WasmJobFile* find(std::string_view path)
+    {
+        for (auto& file: files)
+            if (file.path == path)
+                return &file;
+
+        return nullptr;
+    }
+
+    static constexpr auto folder = std::string_view {"/compile-cache"};
+    static constexpr auto crashedName = std::string_view {"/compile-cache/crashed"};
+
+    Vector<Processes::WasmJobFile> files;
+    bool hasCrashed = false;
+};
+
+CompileCache& getCompileCache()
+{
+    static auto cache = CompileCache {};
+    return cache;
+}
+
+const Processes::WasmJobFile* findOutput(const Processes::WasmJobResult& result)
+{
+    for (const auto& file: result.outputFiles)
+        if (file.path == outputName)
+            return &file;
+
+    return nullptr;
+}
+
 Processes::WasmModule makeEmptyModule()
 {
     constexpr std::uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -83,7 +151,7 @@ BuildStatus getStatus(const Processes::WasmJobResult& result)
         return BuildStatus::crashed;
 
     // An extra argument such as -fsyntax-only leaves nothing to use.
-    if (result.exitCode != 0 || result.outputFiles.empty())
+    if (result.exitCode != 0 || findOutput(result) == nullptr)
         return BuildStatus::failed;
 
     return BuildStatus::succeeded;
@@ -105,6 +173,7 @@ struct Builder::Run
     void finishDownload(const Processes::WasmJobResult& result);
 
     void compile(const Compiler& compiler);
+    bool usesCache() const { return !settings.cacheDirectory.empty(); }
     void addOutput(std::string_view text);
     void finishCompilation(const Processes::WasmJobResult& result);
 
@@ -173,6 +242,9 @@ void Builder::Run::compile(const Compiler& compiler)
     options.environment = compiler.addresses;
     options.arguments.push_back("c++");
 
+    if (usesCache())
+        getCompileCache().addTo(options);
+
     for (const auto& argument: settings.arguments)
         options.arguments.push_back(argument);
 
@@ -213,8 +285,15 @@ void Builder::Run::finishCompilation(const Processes::WasmJobResult& result)
     if (finished.status == BuildStatus::succeeded)
     {
         finished.file = folder.path() / outputName;
-        Files::writeFile(finished.file, result.outputFiles.front().contents);
+        Files::writeFile(finished.file, findOutput(result)->contents);
     }
+
+    // One that was ended or has crashed leaves it as it was.
+    const auto isComplete = result.status == Processes::WasmJobStatus::exited
+                            && finished.status != BuildStatus::crashed;
+
+    if (usesCache() && isComplete)
+        getCompileCache().update(result.outputFiles);
 
     builder.finish(finished);
 }

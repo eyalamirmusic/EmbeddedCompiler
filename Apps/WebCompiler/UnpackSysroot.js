@@ -1,6 +1,7 @@
 // Part of WebCompiler.js: createWebCompiler({sysroot}) takes the ArrayBuffer that
 // PackSysroot.cjs made, or an array of several. The files are views of it rather than
-// copies, and read-only, so that any number of instances can take the same one.
+// copies, and read-only, so that any number of instances can take the same one. Their time
+// is the same in each, as --compile-cache goes by it to tell whether a header has changed.
 Module['preRun'] = [unpackSysroots].concat(Module['preRun'] ?? []);
 
 function unpackSysroots()
@@ -21,6 +22,7 @@ function unpackSysroot(sysroot)
 
         FS.mkdirTree(file.slice(0, file.lastIndexOf('/')));
         FS.writeFile(file, new Uint8Array(sysroot, offset, size), {canOwn: true, mode: 0o444});
+        FS.utime(file, 0, 0);
         offset += size;
     }
 }

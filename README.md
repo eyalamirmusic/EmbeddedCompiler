@@ -44,7 +44,8 @@ Ctrl on macOS) and read the compiler's output below it. The result is a shared
 library, or a program when Executable is ticked. The last line of the log shows its
 path; the file is deleted by the next build that succeeds and when the window closes,
 so copy it to keep it. On Windows, a file that is still loaded or running then stays in
-the temporary folder.
+the temporary folder. Building again is faster, for [results are
+kept](#faster-repeated-compiles).
 
 ### Plugins that reload while the app runs
 
@@ -108,6 +109,15 @@ every case, so the first build with `EACP` also builds eacp's Core with
 EmbeddedCompiler, which takes about half a minute. On Windows the plugin links with the
 app's, and nothing is built twice.
 
+The first compile of a plugin takes longest. [What it leaves](#faster-repeated-compiles)
+in a folder of your user makes those after an edit faster, also in the app's next run.
+`PluginSettings::cacheDirectory` names another folder, and an empty path turns this off:
+
+```cpp
+auto settings = EmbeddedCompiler::getPluginSettings();
+settings.cacheDirectory = {};
+```
+
 `CMake/HotReload.cmake` lists what else `MyPlugin` takes. An exported function has no
 parameters and returns a `std::string`; only its characters cross to the app, and an
 exception arrives as a failed result. The plugin runs inside the app, so one that
@@ -151,7 +161,9 @@ go to another file or folder. Closing the window does not ask, and loses them.
 - One file of the folder, and no more, has `EACP_RELOADABLE`.
 - The folder itself is where headers are found, and the only libraries are those that the
   app links, as above. CMake files are not read, and CMake's build folders are left out.
-- Each save compiles all of the folder's files.
+- A save compiles the files that it affects, and the
+  [cache](#faster-repeated-compiles) has the others. Files with warnings are compiled
+  each time.
 - While a file is added or removed, the view is gone until the folder has compiled.
 
 ### What ships beside the executable
@@ -201,6 +213,52 @@ These are for Linux. On macOS `--system-toolchain` has no effect, and your own
 - `-static` is an error, because there is no static C library.
 
 `-nostdlib++`, `-nostdinc++` and `-nostdlib` work as in clang.
+
+#### Faster repeated compiles
+
+`c++ --compile-cache=<folder>` keeps two things in the folder, and later compiles use
+them from any process. It works on every system, and clang does not have it. Without the
+option nothing is kept.
+
+- The object file of each C and C++ source. While the source, its headers and the
+  options stay the same, it is copied instead of compiling. Linking is always done.
+- For C++, the precompiled `#include`s that the source starts with. They help when only
+  the rest of it has changed.
+
+The window and [plugins that reload](#plugins-that-reload-while-the-app-runs) use it by
+themselves, all with one folder:
+
+- macOS: `~/Library/Caches/EmbeddedCompiler/CompileCache`
+- Linux: `EmbeddedCompiler/CompileCache` in `$XDG_CACHE_HOME`, or else in `~/.cache`
+- Windows: `%LOCALAPPDATA%\EmbeddedCompiler\CompileCache`
+
+In the browser the window keeps the object file and the precompiled `#include`s of the
+latest build in memory, until the page is closed.
+
+What to know about it:
+
+- Of the `#include`s only the first run counts, with nothing but comments and empty
+  lines before and between them.
+- If the headers leave a `#pragma` like `data_seg`, `vtordisp` or `section` in effect,
+  their `#include`s are not precompiled.
+- Commands that do not write an object file compile as without the option. So do those
+  with `-include`, `-MD`, modules, a precompiled header of your own, `-ftime-trace` or
+  coverage.
+- No object file is kept of a source that gave a warning, so that it is repeated each
+  time, or that uses `__DATE__`, `__TIME__`, `__TIMESTAMP__` or an assembler's
+  `.incbin`. The same goes for `-save-temps`, `-gsplit-dwarf`, `-mllvm` and profiles.
+- With `-g`, or with `#include "..."` in the source, both are for one working folder
+  only. Otherwise a source of the same name and text in another folder uses them too.
+- If precompiling crashes, the command is run again without the cache.
+- The messages are those of a compile without the option. When one is about a header
+  or has colors, as in a terminal, the source is compiled again without the cache to
+  get it right, which takes longer.
+- The first compile takes longer too, and each set of `#include`s and options takes
+  tens of megabytes. What was not used for a week, or is above 2 GB in all, is deleted.
+- A changed header is noticed by its size and time. A new header that now comes before
+  another one of the same name is not: delete the folder then.
+- The folder is made for your user only. One that others can write to, or that cannot
+  be written, is not used, without an error.
 
 ## Limits
 

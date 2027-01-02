@@ -206,6 +206,11 @@ BuiltInTool findBuiltInTool(const clang::driver::Command&)
     return nullptr;
 }
 
+bool canStartProcesses()
+{
+    return true;
+}
+
 const char* getLldName()
 {
     return "ld.lld";

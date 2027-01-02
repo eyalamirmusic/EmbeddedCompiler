@@ -99,6 +99,11 @@ BuiltInTool findBuiltInTool(const clang::driver::Command&)
     return nullptr;
 }
 
+bool canStartProcesses()
+{
+    return false;
+}
+
 const char* getLldName()
 {
     return "wasm-ld";

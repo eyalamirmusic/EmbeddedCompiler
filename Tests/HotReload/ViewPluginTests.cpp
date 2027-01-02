@@ -158,10 +158,14 @@ auto tViewPlugin = test("ViewPlugin/sharesTheHostsEacp") = []
     const auto red = Graphics::Color {1.f, 0.f, 0.f};
     const auto green = Graphics::Color {0.f, 1.f, 0.f};
 
+    const auto cache = TemporaryFile {};
+    auto settings = getPluginSettings();
+    settings.cacheDirectory = cache.path();
+
     writeView(1, "red");
 
     {
-        auto view = ReloadableView {getPluginSettings()};
+        auto view = ReloadableView {settings};
         view.setBounds({0.f, 0.f, 32.f, 16.f});
 
         // On macOS only the layout of a window calls it.

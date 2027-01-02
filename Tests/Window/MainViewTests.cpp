@@ -62,6 +62,7 @@ struct Folders
         result.compiler = EMBEDDED_COMPILER_APP;
         result.arguments = endless.arguments();
         result.temporaryDirectory = builds;
+        result.cacheDirectory = root.path() / "cache";
         return result;
     }
 
