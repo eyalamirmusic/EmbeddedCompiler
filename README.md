@@ -139,6 +139,33 @@ worked.
 `EmbeddedCompiler/HotReload/ReloadableView.h` shows how to do this in an app of your own,
 with `HOST_EACP` in place of `EACP`.
 
+`Apps/DirectoryDemo`, also for macOS only, makes one view from all C++ files of a folder.
+It opens the folder that you name:
+
+```bash
+build/Apps/DirectoryDemo/DirectoryDemo.app/Contents/MacOS/DirectoryDemo ~/my-view
+```
+
+Without a name it opens a folder of your own to start from,
+`~/Library/Application Support/EmbeddedCompiler/Directory Demo/My View`. The first launch
+writes a small view there, and later ones open it as you left it. Delete the folder to
+start over. New Folder (Command+N) writes the same files into a new folder, at the place
+and with the name that you choose. It refuses a folder that already has files.
+
+Open Folder (Command+O) opens another. Click a file to edit it. Saving a file compiles the
+folder again, and so does adding, removing or renaming a C++ file, here or in another
+program. A file with unsaved changes stays open: save it or undo the changes before you
+go to another file or folder. Closing the window does not ask, and loses them.
+
+- The view's code runs inside the app, with your rights. Open only folders you trust.
+- One file of the folder, and no more, has `EACP_RELOADABLE`.
+- The folder itself is where headers are found, and the only libraries are those that the
+  app links, as above. CMake files are not read, and CMake's build folders are left out.
+- A save compiles the files that it affects, and the
+  [cache](#faster-repeated-compiles) has the others. Files with warnings are compiled
+  each time.
+- While a file is added or removed, the view is gone until the folder has compiled.
+
 ### What ships beside the executable
 
 These folders have to stay beside the executable. Together they work from any
@@ -384,8 +411,8 @@ node Apps/WebCompiler/Serve.cjs build-web/Apps/WebCompiler
 
 The build also makes `build-web/WebSite`, the window without the plain page as a folder for
 any web server, below any address. CI tests it, and after each push to `main` publishes it at
-https://eyalamirmusic.github.io/EmbeddedCompiler/. The demo described below is in its folder
-`views`, and uses the same copy of the compiler. The files are in a folder named after their
+https://eyalamirmusic.github.io/EmbeddedCompiler/. The demos described below are in its folders
+`views` and `folder`, and use the same copy of the compiler. The files are in a folder named after their
 hash, so that a page never mixes two builds. A page that was open during an update
 asks to be reloaded once it needs a file that is gone.
 
@@ -419,11 +446,37 @@ old one. An error is shown below the last `View` that worked.
 - A `View` that crashes stands still until the next build. One with an endless loop freezes
   the whole page.
 
+`WebDirectoryDemo.html`, published at
+https://eyalamirmusic.github.io/EmbeddedCompiler/folder/, is `Apps/DirectoryDemo` in a
+browser: a list of a project's files, an editor for one of them, and the `View` that they
+make together. The first visit starts with a copy of the small view that the macOS app
+starts with, and New Project replaces everything with a fresh one, after a question.
+
+- Ctrl+S, Cmd+S or Save stores all files and builds them. Adding and deleting a file does
+  too. You can go to another file without saving: a `*` marks the files that are not stored.
+- The browser keeps the one project in its `localStorage`, for this site only. Clearing the
+  site's data deletes it. If the browser has no room or allows no storage, the page says so,
+  and the files are gone when it is closed or loaded again.
+- In two tabs each save stores all files of its own tab, so the last one wins.
+- Open Folder shows and builds the C++ files of a folder on your computer, by the rules of
+  the macOS app: hidden files and the folders that CMake builds in are left out. CMake
+  projects are not configured. Browser Project goes back to the browser's own project, which
+  stays as it is. The page does not remember the folder when it is loaded again.
+- The browser reads the files on your computer, and nothing is uploaded.
+- In Chrome and Edge the page edits the folder itself, once you permit it. Saving writes only
+  the files you changed. What another program changes is built within about a second, and a
+  file that changed on both sides is overwritten only when you save a second time. New Folder
+  writes the starting files to an empty folder.
+- Other browsers, such as Firefox and Safari, open a copy, once. Download Changes gives you
+  the files you changed, several of them as a zip file.
+
 The build makes what a page of your own needs to do this, in the same folder and in
-`WebSite`. `-DEMBEDDED_COMPILER_WEB_VIEW_HOST=OFF` leaves this and the demo out.
+`WebSite`. `-DEMBEDDED_COMPILER_WEB_VIEW_HOST=OFF` leaves this and the demos out.
 
 - `LiveView.js` does all of it for a page: given a source and an element, it compiles in
   workers and shows the `View` in a frame, and keeps the last one while a source has errors.
+  `show()` takes one source. `showFiles()` takes several files, as an object of the text for
+  each path, and compiles only the sources that changed, or all after a change to a header.
   Its first build also compiles the `#include`s that the source starts with, for the
   builds after it: as long as those stay the same, only the rest is compiled.
 - `WebViewHost.html` is a page for a frame, with eacp's Core, Graphics and GPU and an empty

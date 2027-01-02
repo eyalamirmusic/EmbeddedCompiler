@@ -38,4 +38,7 @@ private:
     bool saveFailed = false;
     eacp::Files::FileWatcher watcher;
 };
+
+// One line of text, for people.
+[[nodiscard]] std::string describe(SourceEditor::State state);
 } // namespace ReloadDemo

@@ -3,10 +3,14 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <functional>
+#include <map>
 #include <string>
 
 namespace WebViewDemo
 {
+// The text for each path, as LiveView.js takes them.
+using SourceFiles = std::map<std::string, std::string>;
+
 // What LiveView.js reports. Its constructor describes each type.
 struct ViewState
 {
@@ -30,7 +34,7 @@ public:
     ViewPane& operator=(const ViewPane&) = delete;
 
     // Ends a build that is running, which then reports nothing more.
-    void show(const std::string& source);
+    void show(const SourceFiles& files);
     void cancel();
 
     void setBounds(const eacp::Graphics::Rect& bounds);

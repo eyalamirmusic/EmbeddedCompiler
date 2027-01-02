@@ -56,7 +56,7 @@ ctest --test-dir build --output-on-failure
 Apps/EmbeddedCompiler/       the executable; stages what ships with it
 Apps/WebWindow/              the window as a WebAssembly module of its own, built into the
                              folder of WebCompiler, from where its page loads the compiler;
-                             with the three other Web* apps this is all that a configure
+                             with the four other Web* apps this is all that a configure
                              with Emscripten builds
 Apps/WebViewHost/            a page for a frame that shows an eacp View compiled in the
                              browser. Module/ is a CMake project of its own, with other
@@ -65,11 +65,20 @@ Apps/WebViewHost/            a page for a frame that shows an eacp View compiled
                              a source and shows its View in place of the last one
 Apps/WebViewDemo/            ViewDemo in a browser, in WebSite's folder views: an eacp window
                              with the editor, and LiveView.js's element over it
+Apps/WebDirectoryDemo/       DirectoryDemo in a browser, in WebSite's folder folder: a project
+                             of several files, with DirectoryDemo's starter and list and
+                             WebViewDemo's LivePane. ProjectStore is where files are kept:
+                             the browser's storage, or a folder of the computer
+                             (FolderStore, FolderAccess.js)
 Apps/WebCompiler/            the compiler as a WebAssembly module, without eacp (README.md)
   Page/                      a page that compiles and runs a program in the browser
   WasmJob/                   runs a WebAssembly module in a worker; knows nothing of the
                              compiler. Page/ and LiveView.js use it: the window has eacp's
-Apps/ReloadDemo/             source editor and status panel that PluginDemo and ViewDemo share
+Apps/ReloadDemo/             source editor and status panel that PluginDemo, ViewDemo and
+                             DirectoryDemo share
+Apps/DirectoryDemo/          a list of a folder's files, an editor for one and the View that
+                             all of them make, on macOS only. Sample/ is embedded, and
+                             written as the user's first folder (StarterFiles.cmake)
 Lib/EmbeddedCompiler/
   CommandLine/               subcommands, --version and --help
   Toolchain/                 clang and lld behind an interface free of LLVM types;
@@ -89,7 +98,8 @@ Lib/EmbeddedCompiler/
                              CMake/PluginEacp.cmake: the copy of eacp a plugin links with,
                              which the finished app builds. ReloadableView: a plugin that
                              makes an eacp View with the host's own eacp (HOST_EACP), on
-                             macOS only; Apps/ViewDemo is the demo
+                             macOS only; Apps/ViewDemo is the demo. SourceFolder finds the
+                             C++ files of a folder, for a plugin made from all of them
   Window/                    editor, toolbar and log
 Tests/<Module>/              tests of a module
 Tests/App/                   tests that run the executable

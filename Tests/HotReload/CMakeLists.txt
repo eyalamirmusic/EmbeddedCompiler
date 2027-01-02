@@ -4,6 +4,7 @@ nano_add_executable(HotReloadTests
             EditableDemoTests.cpp
             PluginTargetTests.cpp
             ReloadablePluginTests.cpp
+            SourceFolderTests.cpp
         TARGETS
             embedded-compiler-hot-reload
             plugin-demo-content)
@@ -67,6 +68,19 @@ if (APPLE)
 
     add_dependencies(ViewPluginTests ${app_targets})
 
+    nano_add_executable(SourceFolderPluginTests
+            SOURCES SourceFolderPluginTests.cpp
+            TARGETS embedded-compiler-hot-reload)
+
+    target_compile_definitions(SourceFolderPluginTests PRIVATE
+            ${plugin_folder_definitions})
+
+    # The test names the sources.
+    embedded_compiler_add_hot_reload(SourceFolderPluginTests SourceFolderTestPlugin
+            HOST_EACP)
+
+    add_dependencies(SourceFolderPluginTests ${app_targets})
+
     # Apart from ViewPluginTests, for each executable has one plugin.
     nano_add_executable(ViewDemoTests
             SOURCES ViewDemoTests.cpp
@@ -83,4 +97,24 @@ if (APPLE)
     target_link_libraries(ViewDemoTestPlugin INTERFACE eacp-gpu)
 
     add_dependencies(ViewDemoTests ${app_targets})
+
+    nano_add_executable(DirectoryDemoTests
+            SOURCES
+                DirectoryDemoTests.cpp
+                StarterFolderTests.cpp
+            TARGETS directory-demo-content eacp-gpu)
+
+    target_compile_definitions(DirectoryDemoTests PRIVATE
+            ${plugin_folder_definitions}
+            DIRECTORY_DEMO_SAMPLE="${EmbeddedCompiler_SOURCE_DIR}/Apps/DirectoryDemo/Sample")
+
+    # The test opens folders.
+    embedded_compiler_add_hot_reload(DirectoryDemoTests DirectoryDemoTestPlugin
+            HOST_EACP)
+
+    target_include_directories(DirectoryDemoTestPlugin INTERFACE
+            "${CMAKE_CURRENT_SOURCE_DIR}/Test View")
+    target_link_libraries(DirectoryDemoTestPlugin INTERFACE eacp-gpu)
+
+    add_dependencies(DirectoryDemoTests ${app_targets})
 endif ()

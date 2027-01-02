@@ -15,7 +15,8 @@ set(PAGE_LINKS "")
 set(PAGE_SCRIPTS "")
 
 if (TARGET WebViewDemo)
-    set(PAGE_LINKS "<a href=\"WebViewDemo.html\">Live view</a>")
+    set(PAGE_LINKS
+            "<a href=\"WebViewDemo.html\">Live view</a>\n  <a href=\"WebDirectoryDemo.html\">Live project</a>")
 endif ()
 
 eacp_add_app(WebWindow Main.cpp
@@ -38,8 +39,9 @@ add_custom_command(
 
 # The window as a folder for any web server, which is what CI publishes. All that the page
 # loads is listed here, and its test, which uses this folder, fails without one of them.
-# The page of Apps/WebViewDemo goes with it, in the folder views. It needs the files of
-# Apps/WebViewHost, and the scripts that LiveView.js there uses.
+# The page of Apps/WebViewDemo goes with it, in the folder views, and that of
+# Apps/WebDirectoryDemo, in the folder folder. They need the files of Apps/WebViewHost, and
+# the scripts that LiveView.js there uses.
 set(published "${CMAKE_BINARY_DIR}/WebSite")
 set(published_pages "${site}/WebWindow.html")
 set(published_files
@@ -57,15 +59,20 @@ set(view_files "")
 if (TARGET WebViewDemo)
     get_target_property(view_files WebViewHost SITE_FILES)
     get_target_property(demo_files WebViewDemo SITE_FILES)
-    list(APPEND published_pages "${site}/WebViewDemo.html=views")
+    get_target_property(directory_demo_files WebDirectoryDemo SITE_FILES)
+    list(APPEND published_pages
+            "${site}/WebViewDemo.html=views"
+            "${site}/WebDirectoryDemo.html=folder")
     list(APPEND view_files
             ${demo_files}
+            ${directory_demo_files}
             "$<TARGET_FILE:WebViewDemo>"
+            "$<TARGET_FILE:WebDirectoryDemo>"
             "${site}/CompilerWorker.js"
             "${site}/WasmJob/ServeWasmJob.js"
             "${site}/WasmJob/WasmJob.js")
-    add_dependencies(WebWindow WebViewDemo)
-    set(demo_page "${site}/WebViewDemo.html")
+    add_dependencies(WebWindow WebViewDemo WebDirectoryDemo)
+    set(demo_pages "${site}/WebViewDemo.html" "${site}/WebDirectoryDemo.html")
 endif ()
 
 add_custom_command(
@@ -73,7 +80,7 @@ add_custom_command(
         COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR}
         "${CMAKE_CURRENT_SOURCE_DIR}/AssembleSite.cjs"
         "${published}" ${published_pages} -- ${published_files} ${view_files}
-        DEPENDS AssembleSite.cjs WebWindow WebCompilerPage ${view_files} ${demo_page}
+        DEPENDS AssembleSite.cjs WebWindow WebCompilerPage ${view_files} ${demo_pages}
         "${site}/WebWindow.html" "${site}/eacp-app.js" "${site}/Downloads.js"
         "${site}/RunCompiler.js" "${site}/WebCompiler.json" "${license_page}"
         COMMENT "Assembling the web site"
