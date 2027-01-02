@@ -68,6 +68,10 @@ private:
     bool isSaving = false;
     bool savesAgain = false;
 
+    // Found while a save was running. The next one would overwrite these files, and has to
+    // be asked for after that is said.
+    eacp::Vector<std::string> conflictsWhileSaving;
+
     // Empty while there is no file.
     std::string editedFile;
 

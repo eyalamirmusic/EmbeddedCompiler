@@ -30,7 +30,8 @@ globalThis.showDirectoryPicker = async ({mode}) =>
 };
 
 globalThis.permission = 'granted';
-FileSystemHandle.prototype.queryPermission = async () => permission;
+globalThis.queryPermission = async () => permission;
+FileSystemHandle.prototype.queryPermission = queryPermission;
 FileSystemHandle.prototype.requestPermission = async () => permission;
 
 globalThis.find = async (path, create = false) =>
@@ -90,13 +91,44 @@ addEventListener('DOMContentLoaded', () =>
     if (!globalThis.folderAccess)
         return;
 
-    const {open} = folderAccess;
+    const {open, watch} = folderAccess;
     folderAccess.open = (request, answer) =>
     {
         globalThis.folderRules ??= request.rules;
         open(request, answer);
     };
+
+    globalThis.noticed = 0;
+    folderAccess.watch = ({folder}, answer) =>
+    {
+        globalThis.watched = folder;
+        return watch({folder}, content =>
+        {
+            answer(content);
+            ++noticed;
+        });
+    };
 });
+
+// The page looks for changes of others once a second, which is before or after what a test
+// does next, as the computer is slow or fast. A test that needs one of them holds it up.
+globalThis.stopLooking = async () =>
+{
+    Object.defineProperty(document, 'hidden', {value: true, configurable: true});
+
+    // Saving nothing waits for a look that has begun.
+    await new Promise(resolve => folderAccess.save({folder: watched, changes: []}, resolve));
+};
+
+globalThis.original = FileSystemFileHandle.prototype.createWritable;
+
+globalThis.undoChanges = () =>
+{
+    delete document.hidden;
+    permission = 'granted';
+    FileSystemHandle.prototype.queryPermission = queryPermission;
+    FileSystemFileHandle.prototype.createWritable = original;
+};
 `;
 
 let page, demo;
@@ -132,6 +164,19 @@ async function makeFolder(name, files)
         await write(`${name}/${path}`, text);
 }
 
+const stopLooking = () => run('await stopLooking()');
+const lookAgain = () => run('delete document.hidden');
+
+// Until the page has shown what another program changed in the folder, all of it at once.
+async function waitUntilNoticed(change)
+{
+    await stopLooking();
+    const before = await page.evaluate('noticed');
+    await change();
+    await lookAgain();
+    await waitFor(() => page.evaluate(`noticed > ${before}`), 'the change to be noticed');
+}
+
 const choose = name => run(`asked = []; chosen = ${JSON.stringify(name)}`);
 
 const waitForPicker = () => waitFor(() => page.evaluate('asked.length > 0'), 'the dialog');
@@ -162,6 +207,9 @@ test.before(async () =>
     demo = await openProjectPage(chrome, site, {screenshots, script});
     ({page} = demo);
 });
+
+// For the next one, also when this one has failed.
+test.afterEach(() => page.evaluate('undoChanges()'));
 
 test.after(() => page?.close());
 
@@ -220,8 +268,7 @@ test('saves only the file that was edited', async () =>
 test('keeps the characters that end lines and begin the file', async () =>
 {
     const header = `\ufeff${starter['Shared/Palette.h'].replaceAll('\n', '\r\n')}`;
-    await write('Red/Shared/Palette.h', header);
-    await sleep(1500);
+    await waitUntilNoticed(() => write('Red/Shared/Palette.h', header));
 
     await demo.clickRow(2);
 
@@ -266,9 +313,14 @@ test('keeps unsaved text, and overwrites a changed file only the second time', a
     await demo.clickRow(1);
     await demo.replaceAll(mine);
 
-    // At once, before the change is noticed.
+    // Before the change is noticed.
+    await stopLooking();
     await run(`await write('Red/Palette.cpp', ${JSON.stringify(theirs)}); canvas.focus()`);
     await demo.pressWithControl('KeyS');
+
+    // This also waits for the save.
+    await stopLooking();
+    await lookAgain();
     await sleep(1500);
     assert.equal((await readTexts('Red'))['Palette.cpp'], theirs);
     assert.equal(await demo.readEditor(), mine);
@@ -289,6 +341,48 @@ test('keeps unsaved text, and overwrites a changed file only the second time', a
     await demo.clickSave();
     await waitForText('Red/Palette.cpp', withColour(green));
     await demo.waitForColour(green);
+});
+
+test('does not overwrite what it notices while a save waits for another', async context =>
+{
+    const before = await readTexts('Red');
+    context.after(() => write('Red/Flower.cpp', before['Flower.cpp']));
+
+    const theirs = `${withColour(blue)}// theirs\n`;
+
+    // The browser asks the user, who takes a while.
+    await page.evaluate(`void (FileSystemHandle.prototype.queryPermission = () =>
+        new Promise(resolve => globalThis.grant = () => resolve('granted')))`);
+    await demo.clickRow(0);
+    await demo.replaceAll(`${before['Flower.cpp']}// mine\n`);
+    await demo.pressWithControl('KeyS');
+    await waitFor(() => page.evaluate('!!globalThis.grant'), 'the save');
+
+    await demo.clickRow(1);
+    await demo.replaceAll(withColour(red));
+    await demo.pressWithControl('KeyS');
+
+    const noticed = await page.evaluate('noticed');
+    await write('Red/Palette.cpp', theirs);
+    await waitFor(() => page.evaluate(`noticed > ${noticed}`), 'the change to be noticed');
+    await page.evaluate('undoChanges(), grant()');
+    await waitForText('Red/Flower.cpp', `${before['Flower.cpp']}// mine\n`);
+
+    // After the first of these the save has ended, and after the second one that it began.
+    await stopLooking();
+    await stopLooking();
+    await lookAgain();
+    await demo.takeScreenshot('waiting-save.png');
+    assert.equal((await readTexts('Red'))['Palette.cpp'], theirs);
+    assert.equal(await demo.readEditor(), withColour(red));
+
+    await demo.clickSave();
+    await waitForText('Red/Palette.cpp', withColour(red));
+    await demo.clickRow(0);
+    await demo.replaceAll(before['Flower.cpp']);
+    await demo.clickSave();
+    await waitForText('Red/Flower.cpp', before['Flower.cpp']);
+    await waitFor(async () => !await demo.asksBeforeLeaving(), 'the save');
 });
 
 test('writes a file again that was deleted under unsaved text', async () =>
@@ -327,29 +421,47 @@ test('adds and deletes files in the folder', async () =>
 
 test('takes the text of a file that is there when it adds one', async () =>
 {
+    // Before it is noticed, as it would be listed then.
+    await stopLooking();
     await run(`await write('Red/Late.h', '// was there'); canvas.focus()`);
     await demo.addFile('Late.h');
     await waitFor(async () => await demo.readEditor() === '// was there', 'the text');
+    await lookAgain();
     await sleep(1200);
     assert.equal((await readTexts('Red'))['Late.h'], '// was there');
 });
 
-test('keeps a file that changed before it was to be deleted', async () =>
+test('does not add a file that it has noticed already', async () =>
 {
+    await waitUntilNoticed(() => write('Red/Noticed.h', '// noticed'));
+    await demo.addFile('Noticed.h');
+    await demo.takeScreenshot('noticed-file.png');
+
+    // Still the file of the last test.
+    assert.equal(await demo.readEditor(), '// was there');
+    assert.equal(await demo.asksBeforeLeaving(), false);
+    assert.equal((await readTexts('Red'))['Noticed.h'], '// noticed');
+    await waitUntilNoticed(() => remove('Red/Noticed.h'));
+});
+
+test('keeps a file that changed before it was to be deleted', async context =>
+{
+    // The next tests click on the rows of the other files.
+    context.after(() => run(`await remove('Red/Late.h').catch(() => {})`));
+
     await waitFor(async () => await demo.readEditor() === '// was there', 'the text');
     await demo.clickDelete();
     await demo.waitForQuestion();
 
-    // The page looks for changes meanwhile, which is held up here.
-    await run(`Object.defineProperty(document, 'hidden', {value: true, configurable: true});
-               await new Promise(resolve => setTimeout(resolve, 1500));
-               await write('Red/Late.h', '// changed')`);
+    // Before the change is noticed.
+    await stopLooking();
+    await write('Red/Late.h', '// changed');
     await demo.answer('Delete');
     await waitFor(async () => await demo.readEditor() === '// changed', 'the text');
     assert.equal((await readTexts('Red'))['Late.h'], '// changed');
     await demo.takeScreenshot('kept.png');
 
-    await run('delete document.hidden');
+    await lookAgain();
     await demo.clickDelete();
     await demo.answer('Delete');
     await waitFor(async () => !('Late.h' in await readTexts('Red')), 'the file to go');
@@ -377,7 +489,7 @@ test('goes back to the project of the browser', async () =>
     assert.match(await demo.answer('Cancel'), /Start a new project/);
 });
 
-test('asks before it opens a folder in place of unsaved text', async () =>
+test('asks before it opens a folder in place of unsaved text', async context =>
 {
     await demo.replaceAll('// unsaved');
     await choose('Red');
@@ -388,9 +500,9 @@ test('asks before it opens a folder in place of unsaved text', async () =>
     await demo.clickOpen();
     await demo.answer('Lose Changes');
     await waitForPicker();
+    context.after(closeFolder);
     assert.equal(await page.evaluate('asked[0].isAfterClick'), true);
     await waitFor(async () => (await demo.readEditor()).includes('on the disk'), 'the folder');
-    await closeFolder();
 });
 
 test('stays when no folder is chosen', async () =>
@@ -405,10 +517,11 @@ test('stays when no folder is chosen', async () =>
     assert.equal(await demo.readEditor(), starter['Flower.cpp']);
 });
 
-test('opens a folder that it may only read, and says so', async () =>
+test('opens a folder that it may only read, and says so', async context =>
 {
     await page.evaluate('void (permission = "denied")');
     await openFolder('Red', `${starter['Flower.cpp']}// on the disk\n`);
+    context.after(closeFolder);
     await demo.waitForColour(blue);
     const before = await read('Red');
 
@@ -433,10 +546,9 @@ test('opens a folder that it may only read, and says so', async () =>
     await demo.replaceAll(withColour(red));
     await demo.clickSave();
     await waitForText('Red/Palette.cpp', withColour(red));
-    await closeFolder();
 });
 
-test('makes a new folder only in an empty one', async () =>
+test('makes a new folder only in an empty one', async context =>
 {
     await makeFolder('New', {'.DS_Store': 'hidden'});
     await choose('New');
@@ -449,6 +561,7 @@ test('makes a new folder only in an empty one', async () =>
     assert.deepEqual(await readTexts('New'), {'.DS_Store': 'hidden', ...starter});
 
     // The new folder is open.
+    context.after(closeFolder);
     await demo.clickRow(1);
     await demo.replaceAll(withColour(green));
     await demo.clickSave();
@@ -476,9 +589,7 @@ test('removes what it wrote when a new folder cannot be finished', async () =>
 {
     await makeFolder('Broken', {'.keep': ''});
     await choose('Broken');
-    await page.evaluate(`void (globalThis.original =
-        FileSystemFileHandle.prototype.createWritable,
-        FileSystemFileHandle.prototype.createWritable = function()
+    await page.evaluate(`void (FileSystemFileHandle.prototype.createWritable = function()
         {
             if (this.name === 'Palette.h')
                 throw new DOMException('The disk is full', 'QuotaExceededError');
@@ -487,8 +598,6 @@ test('removes what it wrote when a new folder cannot be finished', async () =>
         })`);
     await demo.clickExtra();
     assert.match(await demo.answer('OK'), /could not be written: The disk is full/);
-    await page.evaluate(
-        'void (FileSystemFileHandle.prototype.createWritable = original)');
     assert.deepEqual(await readTexts('Broken'), {'.keep': ''});
     assert.deepEqual(await run(`const names = [];
         for await (const name of (await find('Broken/x'))[0].keys()) names.push(name);
@@ -521,14 +630,14 @@ test('lists the files that the macOS app does', async () =>
     assert.equal((await run('return scan("Skipped", {maxEntries: 3})')).content.isComplete, false);
 });
 
-test('says why a folder cannot be built', async () =>
+test('says why a folder cannot be built', async context =>
 {
-    await closeFolder();
     await demo.takeScreenshot('browser.png');
     await makeFolder('Headers', {'only.h': ''});
     await choose('Headers');
     await demo.clickOpen();
     await demo.waitForMessages(true);
+    context.after(closeFolder);
     assert.equal(await demo.readMessages(), 'The folder has no .cpp, .cc or .cxx files');
 
     // With the first source it can be.
@@ -550,14 +659,14 @@ test('says why a folder cannot be built', async () =>
     await remove('Many');
     await waitFor(async () => /could not be read/.test(await demo.readMessages()),
                   'the message');
-    await closeFolder();
 });
 
-test('does not write to a file that is not UTF-8', async () =>
+test('does not write to a file that is not UTF-8', async context =>
 {
     await makeFolder('Latin', {...starter, 'Palette.cpp': withColour(green)});
     await run(`await write('Latin/Late.cpp', new Uint8Array([0x2f, 0x2f, 0xe9, 0x0a]))`);
     await openFolder('Latin');
+    context.after(closeFolder);
     await demo.waitForColour(green);
 
     await demo.clickRow(1);
@@ -569,5 +678,4 @@ test('does not write to a file that is not UTF-8', async () =>
             .arrayBuffer())]`), [0x2f, 0x2f, 0xe9, 0x0a]);
     assert.equal(await demo.asksBeforeLeaving(), true);
     await demo.takeScreenshot('latin.png');
-    await closeFolder();
 });

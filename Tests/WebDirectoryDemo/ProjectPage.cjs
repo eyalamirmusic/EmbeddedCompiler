@@ -115,6 +115,7 @@ async function openProjectPage(chrome, site, {screenshots, script} = {})
     async function answer(button)
     {
         const question = await waitForQuestion();
+        assert.ok(question.includes(button), `No "${button}" to answer: ${question}`);
 
         // As a user does, for what then opens a dialog of the browser.
         const {left, top, width, height} = await page.evaluate(`(() =>

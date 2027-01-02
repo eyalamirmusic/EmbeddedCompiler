@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 // The browser asks before it leaves or reloads the page.
 EM_JS(void, setAsksBeforeLeaving, (bool asks), {
@@ -124,6 +125,7 @@ void EditableProject::open(std::shared_ptr<ProjectStore> storeToUse)
     projectStore = std::move(storeToUse);
     isSaving = false;
     savesAgain = false;
+    conflictsWhileSaving = {};
 
     const auto kind = projectStore->getKind();
     sidebar.root.showKind(kind, canEditFolders());
@@ -181,6 +183,7 @@ void EditableProject::store()
 void EditableProject::onSaved(const SaveResult& result)
 {
     isSaving = false;
+    const auto noticed = std::exchange(conflictsWhileSaving, {});
     project.setStored(result.stored);
 
     for (const auto& [path, text]: result.restored)
@@ -192,6 +195,8 @@ void EditableProject::onSaved(const SaveResult& result)
 
     if (!result.conflicts.empty())
         showConflicts(result.conflicts);
+    else if (!noticed.empty() && result.error.empty())
+        showConflicts(noticed);
     else if (savesAgain && result.error.empty())
         store();
 
@@ -214,7 +219,12 @@ void EditableProject::onStoreChanged(const StoreContent& content)
     updateEditor();
 
     if (!conflicts.empty())
+    {
         showConflicts(conflicts);
+
+        if (isSaving)
+            conflictsWhileSaving = conflicts;
+    }
 
     // Unsaved text waits for its save.
     build(project.getStored(), content.error);
