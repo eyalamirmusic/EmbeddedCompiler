@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CacheDirectory.h"
+
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/Core/Utils/Time.h>
@@ -34,6 +36,11 @@ struct BuildSettings
 
     // Each build gets a folder of its own in here.
     eacp::FilePath temporaryDirectory = eacp::FilePath::tempDirectory();
+
+    // Keeps the results of builds, which makes later ones faster. Empty for none. The
+    // web has no such folder: unless this is empty, it keeps those of the latest build
+    // in memory.
+    eacp::FilePath cacheDirectory = getDefaultCacheDirectory();
 };
 
 enum class BuildStatus

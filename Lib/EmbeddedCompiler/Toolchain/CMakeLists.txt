@@ -1,7 +1,12 @@
 add_library(embedded-compiler-toolchain STATIC
+        CachedCompile.cpp
         Cc1.cpp
         Clang.cpp
+        CompileCache.cpp
+        CompileJob.cpp
         Lld.cpp
+        PrecompiledIncludes.cpp
+        PrecompiledState.cpp
         Toolchain.cpp)
 
 target_include_directories(embedded-compiler-toolchain PUBLIC

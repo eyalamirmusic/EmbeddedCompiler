@@ -1,4 +1,6 @@
-add_library(embedded-compiler-build STATIC LineBuffer.cpp)
+add_library(embedded-compiler-build STATIC
+        CacheDirectory.cpp
+        LineBuffer.cpp)
 
 if (EMSCRIPTEN)
     target_sources(embedded-compiler-build PRIVATE

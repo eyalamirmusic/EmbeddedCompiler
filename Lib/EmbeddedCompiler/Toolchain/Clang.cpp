@@ -1,6 +1,8 @@
 #include "Toolchain.h"
 
+#include "CachedCompile.h"
 #include "Cc1.h"
+#include "CompileCache.h"
 #include "Lld.h"
 #include "Platform.h"
 
@@ -22,6 +24,7 @@
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/Path.h>
 #include <llvm/Support/Process.h>
+#include <llvm/Support/Program.h>
 #include <llvm/Support/StringSaver.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/Timer.h>
@@ -105,21 +108,44 @@ bool isLinkJob(const clang::driver::Command& job)
     return job.getSource().getKind() == clang::driver::Action::LinkJobClass;
 }
 
-// Removes our own option, which clang does not know. Whatever follows "--" is an
-// input file.
-bool takeSystemToolchainOption(ClangArguments& arguments)
+// Removes our own options, which clang does not know, and returns them. Whatever
+// follows "--" is an input file.
+template <typename Predicate>
+llvm::SmallVector<llvm::StringRef, 1> takeOptions(ClangArguments& arguments,
+                                                  Predicate isOption)
 {
-    auto isOption = [](const char* argument)
-    { return llvm::StringRef {argument} == Platform::systemToolchainOption; };
-
     auto* end = llvm::find_if(arguments,
                               [](const char* argument)
                               { return llvm::StringRef {argument} == "--"; });
-    auto* removed = std::remove_if(arguments.begin(), end, isOption);
-    auto found = removed != end;
-    arguments.erase(removed, end);
+    auto* taken = std::stable_partition(arguments.begin(),
+                                        end,
+                                        [&](const char* argument)
+                                        { return !isOption(argument); });
+    auto options = llvm::SmallVector<llvm::StringRef, 1> {taken, end};
+    arguments.erase(taken, end);
 
-    return found;
+    return options;
+}
+
+bool takeSystemToolchainOption(ClangArguments& arguments)
+{
+    auto isOption = [](llvm::StringRef argument)
+    { return argument == Platform::systemToolchainOption; };
+
+    return !takeOptions(arguments, isOption).empty();
+}
+
+// The folder of the last --compile-cache=, or an empty text.
+llvm::StringRef takeCompileCacheOption(ClangArguments& arguments)
+{
+    constexpr auto prefix = llvm::StringLiteral {"--compile-cache="};
+    auto isOption = [&](llvm::StringRef argument)
+    { return argument.starts_with(prefix); };
+
+    const auto options = takeOptions(arguments, isOption);
+
+    return options.empty() ? llvm::StringRef {}
+                           : options.back().drop_front(prefix.size());
 }
 
 // Makes the driver plan for lld, name this executable as the linker without
@@ -315,8 +341,17 @@ void bringJobsInProcess(clang::driver::Compilation& compilation,
 class InProcessCc1
 {
 public:
+    explicit InProcessCc1(std::optional<CompileCache> cacheToUse)
+        : cache(std::move(cacheToUse))
+    {
+    }
+
     int operator()(llvm::SmallVectorImpl<const char*>& arguments)
     {
+        // All of them are done again.
+        if (cacheCrashed)
+            return 1;
+
         if (crashed())
         {
             llvm::errs() << "error: skipped because an earlier job crashed\n";
@@ -324,7 +359,7 @@ public:
         }
 
         ++started;
-        auto exitCode = runCc1(arguments);
+        auto exitCode = run(arguments);
         ++finished;
 
         return exitCode;
@@ -332,7 +367,27 @@ public:
 
     bool crashed() const { return started != finished; }
 
+    // The command has to be run again then, in another process and without the cache.
+    bool hasCacheCrashed() const { return cacheCrashed; }
+
 private:
+    int run(llvm::SmallVectorImpl<const char*>& arguments)
+    {
+        if (!cache)
+            return runCc1(arguments);
+
+        const auto result = runCc1WithCache(arguments, *cache);
+
+        if (result == CachedCompile::notPossible)
+            return runCc1(arguments);
+
+        cacheCrashed = result == CachedCompile::crashed;
+
+        return result == CachedCompile::succeeded ? 0 : 1;
+    }
+
+    std::optional<CompileCache> cache;
+    bool cacheCrashed = false;
     int started = 0;
     int finished = 0;
 };
@@ -349,9 +404,12 @@ void cleanUpTimers(bool crashed)
     llvm::TimerGroup::clearAll();
 }
 
-int runDriver(const std::string& executable,
+// Returns nothing if the cache crashed.
+std::optional<int>
+    runDriver(const std::string& executable,
               Language language,
               ClangArguments& arguments,
+              llvm::StringRef cacheFolder,
               const llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>& files)
 {
     auto programName = llvm::sys::path::stem(executable);
@@ -364,7 +422,7 @@ int runDriver(const std::string& executable,
         clang::DiagnosticIDs::create(), *options, &printer, false};
     clang::ProcessWarningOptions(diagnostics, *options, *files, false);
 
-    auto cc1 = InProcessCc1 {};
+    auto cc1 = InProcessCc1 {CompileCache::open(cacheFolder, executable)};
     auto commandName = getClangCommandName(language);
 
     auto driver = clang::driver::Driver {executable,
@@ -406,9 +464,44 @@ int runDriver(const std::string& executable,
     if (exitCode == 0 && !failingCommands.empty())
         exitCode = failingCommands.front().first;
 
-    cleanUpTimers(cc1.crashed() || isLldBroken());
+    cleanUpTimers(cc1.crashed() || cc1.hasCacheCrashed() || isLldBroken());
+
+    if (cc1.hasCacheCrashed())
+        return std::nullopt;
 
     return exitCode;
+}
+
+// Runs the command in a process of its own. The arguments start with the executable,
+// and have no option for the cache any more.
+int runWithoutCache(Language language, const ClangArguments& arguments)
+{
+    // There are no other processes on the web. Who started this one does it again after
+    // the exit code of an internal compiler error: see CompileWorker.js.
+    constexpr auto internalCompilerError = 70;
+
+    if (!Platform::canStartProcesses())
+        return internalCompilerError;
+
+    const auto executable = llvm::StringRef {arguments.front()};
+    const auto commandName = getClangCommandName(language);
+    auto command = llvm::SmallVector<llvm::StringRef, 256> {executable, commandName};
+    command.append(arguments.begin() + 1, arguments.end());
+
+    auto message = std::string {"the standard input is already read"};
+    auto hasFailed = true;
+    auto exitCode = 1;
+
+    if (!llvm::is_contained(command, "-"))
+        exitCode = llvm::sys::ExecuteAndWait(
+            executable, command, std::nullopt, {}, 0, 0, &message, &hasFailed);
+
+    if (hasFailed)
+        llvm::errs() << llvm::sys::path::stem(executable)
+                     << ": error: a crash while using the compile cache: " << message
+                     << '\n';
+
+    return exitCode < 0 ? 1 : exitCode;
 }
 } // namespace
 
@@ -448,14 +541,20 @@ int runClang(Language language, const std::vector<std::string>& arguments)
         return runCc1(clangArguments);
 
     auto saver = llvm::StringSaver {allocator};
+    const auto cacheFolder = takeCompileCacheOption(clangArguments);
+    const auto ownArguments = clangArguments;
     addDefaults(clangArguments, executable, saver);
     clangArguments.insert(clangArguments.begin() + 1, getDriverMode(language));
 
-    auto exitCode = runDriver(executable, language, clangArguments, files);
+    const auto exitCode =
+        runDriver(executable, language, clangArguments, cacheFolder, files);
+
+    if (!exitCode)
+        return runWithoutCache(language, ownArguments);
 
     // Only here, after the driver has removed its temporary files.
-    exitIfLldIsBroken(exitCode);
+    exitIfLldIsBroken(*exitCode);
 
-    return exitCode;
+    return *exitCode;
 }
 } // namespace EmbeddedCompiler::Toolchain

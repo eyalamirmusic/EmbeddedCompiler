@@ -1,5 +1,6 @@
 set(sources
         AppTests.cpp
+        CompileCacheTests.cpp
         CompileTests.cpp
         LicenseTests.cpp)
 

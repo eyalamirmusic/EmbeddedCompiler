@@ -8,8 +8,10 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <filesystem>
 #include <functional>
 #include <string>
+#include <system_error>
 
 constexpr auto enoughForAnyBuild = eacp::Time::MS {60'000};
 
@@ -61,9 +63,25 @@ struct PluginFolder
                 .arguments = {"-std=c++20",
                               "-I" PLUGIN_INCLUDE_DIRECTORY,
                               source.str()},
-                .watchedFiles = {source}};
+                .watchedFiles = {source},
+                .cacheDirectory = cache};
+    }
+
+    // Files of a kind that compiling has left in the cache.
+    int countCached(const std::string& extension) const
+    {
+        auto count = 0;
+        auto error = std::error_code {};
+
+        for (const auto& file:
+             std::filesystem::directory_iterator {cache.str(), error})
+            if (file.path().extension() == extension)
+                ++count;
+
+        return count;
     }
 
     eacp::TemporaryFile root;
+    eacp::FilePath cache = root.path() / "cache";
     eacp::FilePath source = root.path() / "a folder" / "the plugin.cpp";
 };

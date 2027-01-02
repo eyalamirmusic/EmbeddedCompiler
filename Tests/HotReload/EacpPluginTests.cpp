@@ -225,7 +225,9 @@ auto tEacpArchives = test("EacpPlugin/linksWithNativeArchives") = []
 // One test, for the source that CMake names is a single file.
 auto tEacpPlugin = test("EacpPlugin/usesItsOwnCopyOfEacp") = []
 {
-    const auto settings = getPluginSettings();
+    const auto cache = TemporaryFile {};
+    auto settings = getPluginSettings();
+    settings.cacheDirectory = cache.path();
     const auto& source = settings.watchedFiles[0];
 
     writePlugin(source, "Strings::format(\"{} is {:.2f}\", \"pi\", 3.14159)");
